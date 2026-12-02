@@ -132,6 +132,25 @@ Dependency direction is `domain ← usecase ← adapter`, enforced by `.go-arch-
 
 Tests fail when the OpenAPI and the router list different operations, or the AsyncAPI channels and the routing file's sections list different event types.
 
+### Errors
+
+Every error is `platform-gincommon`'s shared RFC 9457 problem, `application/problem+json`: `{type, title, status, detail, instance, traceId, errorCode, tenantId, timestamp, validationErrors}`. Branch on `errorCode`; `detail` is fixed text for people, and a `500` has none. The request id is the `X-Request-ID` response header.
+
+| `errorCode` | Status | Meaning |
+| --- | --- | --- |
+| `UNAUTHORIZED` | 401 | Missing or non-canonical gateway identity; a missing or expired ticket; no system caller identity on the internal route |
+| `FORBIDDEN` | 403 | The caller may not publish events for this source |
+| `ROUTE_NOT_FOUND` | 404 | No route serves the path, or the path contains an encoded slash |
+| `METHOD_NOT_ALLOWED` | 405 | The path does not serve the method (`Allow` names the one it does) |
+| `PAYLOAD_TOO_LARGE` | 413 | A body over 10 MiB |
+| `VALIDATION_FAILED` | 400 | An ingest body that is not a readable envelope |
+| `INVALID_PAYLOAD` | 400 | A non-canonical `tenant_id`, a broken `recipients` list, or schema-registry `data` that cannot be decoded |
+| `RATE_LIMIT_EXCEEDED` | 429 | More than 10 ticket mints a minute |
+| `CONNECTION_CAP_EXCEEDED` | 429 | More than 5 open streams for the user |
+| `INGEST_FAILED` | 502 | A Valkey write of the fan-out failed; retry |
+| `SERVICE_UNAVAILABLE` | 503 | Valkey unreachable (fails closed), readiness failed, or the request timed out (`REQUEST_TIMEOUT`) |
+| `INTERNAL_ERROR` | 500 | An unexpected failure |
+
 ---
 
 ## Deployment
@@ -140,12 +159,12 @@ One image from the `Dockerfile`, base images pinned by digest (`make pin-base-im
 
 ## Observability
 
-Every series carries `domain` (`workflow`), `service` (`workflow-stream-gateway`) and `environment`. Platform-shared series come from the libraries, service metrics are `workflow_stream_gateway_*`, and [docs/observability/metric-registry.md](docs/observability/metric-registry.md) is generated from a real scrape. `make metrics-lint` fails on a collector built outside `internal/observability`, a name the standard rejects, an alert naming a retired metric, or a stale inventory.
+Every series carries `domain` (`workflow`), `service` (`workflow-stream-gateway`) and `environment`. Platform-shared series come from the libraries, service metrics are `workflow_stream_gateway_*`, and [docs/observability/metric-registry.md](docs/observability/metric-registry.md) is generated from a real scrape. `make metrics-lint` fails on a collector built outside `internal/observability`, a name the standard rejects, an alert (the chart's rules included) naming a retired or deprecated metric, or a stale inventory. Regenerate the inventory with `make metrics-inventory` after every `platform-gincommon` bump.
 
 ## Security
 
 - The ticket is the only source of connection identity on the stream route; a client-supplied identity is never read.
-- The internal endpoint admits only the system caller identity (`x-tenant-roles` holds `iam-system`, `x-user-id` is set) and caps request bodies at 10 MiB. The headers are not a credential: mesh mutual TLS names the caller, and an Istio `AuthorizationPolicy` admits only the event consumer on `/api/v1/internal/events`. With the policy off, the header check is the only gate besides the NetworkPolicy. The router matches the raw path and answers `404` for an encoded slash, so `/api/v1/internal%2Fevents` reaches no handler. A refused caller is counted in `workflow_stream_gateway_internal_auth_rejected_total{reason}`.
+- The internal endpoint admits only the system caller identity (`x-tenant-roles` holds `iam-system`, `x-user-id` is set) and caps request bodies at 10 MiB. The headers are not a credential: mesh mutual TLS names the caller, and an Istio `AuthorizationPolicy` admits only the event consumer on `/api/v1/internal/events`. With the policy off, the header check is the only gate besides the NetworkPolicy. The router matches the raw path and answers `404 ROUTE_NOT_FOUND` for an encoded slash, so `/api/v1/internal%2Fevents` reaches no handler. A refused caller is counted in `workflow_stream_gateway_internal_auth_rejected_total{reason}`.
 - Per-user connection and mint-rate caps live in Valkey; the connection counter cannot go negative, both counters always carry an expiry, and a refused connect leaves the count unchanged.
 - Container: distroless, non-root, read-only root filesystem, all capabilities dropped.
 
@@ -158,7 +177,8 @@ Every series carries `domain` (`workflow`), `service` (`workflow-stream-gateway`
 | `make test` | Unit tests with the race detector |
 | `make test-integration` | Valkey adapters against a real container |
 | `make test-ci` | Both, with merged coverage |
-| `make check` | Format, lint, arch-lint, vet, metrics-lint, helm-lint, the design-sync script's test, tests and the coverage gate |
+| `make check` | Format, lint, arch-lint, vet, platform-guards, metrics-lint, helm-lint, the design-sync script's test, tests and the coverage gate |
+| `make platform-guards` | Source scans: no database driver, no SNS or SQS client, nothing published, envelopes only parsed |
 | `make design-sync-check` | Compare the LLD and both specs with their design copies (`DESIGN_DIR=<design checkout>`) |
 | `make lint-workflows` / `make vuln` / `make docker-check` | Workflow lint, dependency vulnerabilities, Dockerfile lint and scan |
 | `make smoke-test` | Build the image and check it end to end against a real Valkey (needs `GO_PRIVATE_TOKEN`) |
@@ -166,7 +186,7 @@ Every series carries `domain` (`workflow`), `service` (`workflow-stream-gateway`
 | `make hurl` | Run the Hurl scenarios in `test/hurl` against a running stack started with `CALLER_IDENTITY_CHECK=false` (`API_BASE`, default `http://localhost:8080`) |
 | `make blackbox` | Start Valkey and the gateway, run `hurl`, `fuzz-api` and `fuzz-internal-api` against them, then stop them; CI runs it in the test job |
 | `make alerts-test` | Unit-test every alert rule the chart renders with promtool; runs in `make check` and the quality job |
-| `make contract-breaking` | Fail on a breaking change to `docs/swagger/openapi.yaml` against `CONTRACT_BASE_REF` (default `origin/main`); runs in the quality job |
+| `make contract-breaking` | Report (never fail on) the breaking changes to `docs/swagger/openapi.yaml` against `CONTRACT_BASE_REF` (default `origin/main`); a warning step in the quality job |
 | `make fuzz-api` / `make fuzz-internal-api` | Fuzz the ticket and stream routes, and the internal events route as the system caller, with Schemathesis against a running stack; settings in `schemathesis.toml` |
 
 ## CI

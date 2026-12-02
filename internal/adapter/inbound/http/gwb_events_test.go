@@ -10,8 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-events/v2/pkg/events"
-
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/observability"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/observability/obstest"
 )
@@ -66,7 +64,7 @@ func TestGwB_EventsIngest_AForbiddenCallerIsNotCountedAsAnIngest(t *testing.T) {
 
 	rec := w.serve(r, req)
 
-	gwBAssertProblem(t, rec, http.StatusForbidden, "forbidden", "the caller may not publish events for this source")
+	gwBAssertProblem(t, rec, http.StatusForbidden, "FORBIDDEN", "the caller may not publish events for this source")
 	assert.Equal(t, beforeIngest, obstest.Sum(t, gwBIngestMetric, nil))
 	assert.Equal(t, beforeAuth+1, obstest.Sum(t, gwBAuthMetric, map[string]string{"reason": "caller_not_allowed"}))
 	assert.Zero(t, w.events.total())
@@ -115,21 +113,21 @@ func TestGwB_EventsIngest_WithoutCollectorsEveryOutcomeStillAnswers(t *testing.T
 	}
 }
 
-// A body that is not a usable envelope is a 400 malformed-envelope problem, counted as a bad
-// payload of unknown type, and nothing is stored.
-func TestGwB_EventsIngest_AnUnusableEnvelopeIsAMalformedEnvelopeProblem(t *testing.T) {
+func TestGwB_EventsIngest_AnUnusableEnvelopeIsAValidationFailedProblemThatNeverEchoesTheParser(t *testing.T) {
 	obstest.Init(t)
+	const notJSON = "The request body is not valid JSON."
+	const notBound = "The request could not be bound."
 	cases := []struct {
 		name       string
 		body       string
-		wantDetail func(t *testing.T, detail string)
+		wantDetail string
 	}{
-		{"not JSON", `not json`, func(t *testing.T, d string) { assert.NotEmpty(t, d) }},
-		{"a JSON array", `[]`, func(t *testing.T, d string) { assert.NotEmpty(t, d) }},
-		{"no id", `{"type":"WorkflowTaskCreated","source":"workflow-execution-svc","time":"2026-08-21T10:00:00Z"}`, func(t *testing.T, d string) { assert.Equal(t, events.ErrEnvelopeIDRequired.Error(), d) }},
-		{"no type", `{"id":"1","source":"workflow-execution-svc","time":"2026-08-21T10:00:00Z"}`, func(t *testing.T, d string) { assert.Equal(t, events.ErrEnvelopeTypeRequired.Error(), d) }},
-		{"no source", `{"id":"1","type":"WorkflowTaskCreated","time":"2026-08-21T10:00:00Z"}`, func(t *testing.T, d string) { assert.Equal(t, events.ErrEnvelopeSourceRequired.Error(), d) }},
-		{"no time", `{"id":"1","type":"WorkflowTaskCreated","source":"workflow-execution-svc"}`, func(t *testing.T, d string) { assert.Contains(t, d, "time") }},
+		{"not JSON", `not json`, notJSON},
+		{"a JSON array", `[]`, notJSON},
+		{"no id", `{"type":"WorkflowTaskCreated","source":"workflow-execution-svc","time":"2026-08-21T10:00:00Z"}`, notBound},
+		{"no type", `{"id":"1","source":"workflow-execution-svc","time":"2026-08-21T10:00:00Z"}`, notBound},
+		{"no source", `{"id":"1","type":"WorkflowTaskCreated","time":"2026-08-21T10:00:00Z"}`, notBound},
+		{"no time", `{"id":"1","type":"WorkflowTaskCreated","source":"workflow-execution-svc"}`, notBound},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -140,9 +138,8 @@ func TestGwB_EventsIngest_AnUnusableEnvelopeIsAMalformedEnvelopeProblem(t *testi
 
 			rec := w.serve(r, gwBSystemPost(gwBEventsPath, tc.body))
 
-			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
-			p := gwBAssertProblemShape(t, rec, http.StatusBadRequest, "malformed-envelope")
-			tc.wantDetail(t, p.Detail)
+			p := gwBAssertProblem(t, rec, http.StatusBadRequest, "VALIDATION_FAILED", tc.wantDetail)
+			assert.NotContains(t, rec.Body.String(), "events:")
 			assert.Equal(t, gwBEventsPath, p.Instance)
 			assert.Equal(t, before+1, obstest.Sum(t, gwBIngestMetric, labels))
 			assert.Zero(t, w.events.total())
@@ -156,7 +153,7 @@ type gwBFailingBody struct{}
 func (gwBFailingBody) Read([]byte) (int, error) { return 0, errors.New("client aborted") }
 func (gwBFailingBody) Close() error             { return nil }
 
-func TestGwB_EventsIngest_ABodyThatCannotBeReadIsAMalformedEnvelopeProblem(t *testing.T) {
+func TestGwB_EventsIngest_ABodyThatCannotBeReadIsAValidationFailedProblem(t *testing.T) {
 	obstest.Init(t)
 	w := newGwBWiring()
 	r := w.router()
@@ -167,7 +164,8 @@ func TestGwB_EventsIngest_ABodyThatCannotBeReadIsAMalformedEnvelopeProblem(t *te
 
 	rec := w.serve(r, req)
 
-	p := gwBAssertProblem(t, rec, http.StatusBadRequest, "malformed-envelope", "unable to read request body")
+	p := gwBAssertProblem(t, rec, http.StatusBadRequest, "VALIDATION_FAILED", "The request could not be bound.")
+	assert.NotContains(t, rec.Body.String(), "client aborted")
 	assert.Equal(t, gwBEventsPath, p.Instance)
 	assert.Equal(t, before+1, obstest.Sum(t, gwBIngestMetric, labels))
 	assert.Zero(t, w.events.total())
@@ -185,8 +183,8 @@ func TestGwB_EventsIngest_TheBodyLimitIsExactlyTenMiB(t *testing.T) {
 		wantCode   string
 		wantDetail string
 	}{
-		{"one byte over", limit + 1, http.StatusRequestEntityTooLarge, "payload-too-large", "request body exceeds the 10 MiB limit"},
-		{"far over", limit + 1<<20, http.StatusRequestEntityTooLarge, "payload-too-large", "request body exceeds the 10 MiB limit"},
+		{"one byte over", limit + 1, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "request body exceeds the 10 MiB limit"},
+		{"far over", limit + 1<<20, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "request body exceeds the 10 MiB limit"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -210,6 +208,6 @@ func TestGwB_EventsIngest_TheBodyLimitIsExactlyTenMiB(t *testing.T) {
 
 		rec := w.serve(r, gwBSystemPost(gwBEventsPath, strings.Repeat("x", limit)))
 
-		gwBAssertProblemShape(t, rec, http.StatusBadRequest, "malformed-envelope")
+		gwBAssertProblem(t, rec, http.StatusBadRequest, "VALIDATION_FAILED", "The request body is not valid JSON.")
 	})
 }

@@ -34,6 +34,20 @@ domain ← usecase ← adapter
 | `sse:events:<tenant>:<user>` | A user's personal Stream |
 | `sse:events:broadcast:<tenant>[:<department>]` | The tenant-wide and per-department Streams |
 
+## Errors
+
+Every HTTP error is `platform-gincommon`'s shared RFC 9457 problem. The codes and titles are constants in `internal/adapter/inbound/http/codes.go`. `errors.go` is the one place a refusal becomes a `problem.Error`: library codes use the platform types, and the gateway's own (`INVALID_PAYLOAD`, `CONNECTION_CAP_EXCEEDED`, `INGEST_FAILED`) are `stream-gateway` types. Handlers and the system-caller middleware answer through `gincommon.AbortWithProblem`; the library writes the unrouted-path, refused-method, timeout, missing-identity and panic problems itself. A refusal's detail is fixed text, and its cause is never sent. The library's `problem response` log records the trace id, type, status and code but not the cause, so a Valkey failure behind a `502` or `503` shows in the logs by code only (reported to Platform). An ingest body the envelope parser refuses goes through the library's binding error, so it is `400 VALIDATION_FAILED` with the library's fixed detail.
+
+## Platform libraries
+
+| Concern | Library | Held by |
+| --- | --- | --- |
+| Logs, metrics, traces, HTTP middleware, error format | `platform-gincommon` v2 | depguard, `make metrics-lint`, the problem-schema parity tests |
+| Event envelope (parse only) | `platform-events` v2 | `make platform-guards`, depguard |
+| Database | none: Valkey only | `make platform-guards`, depguard |
+
+The `.claude` guard hook blocks the same imports at edit time; CI and `make platform-guards` are the gate.
+
 ## Observability
 
 Collectors are built in `internal/observability` with `platform-gincommon` constructors. The request timeout middleware wraps the ticket and internal groups only, so it never cuts off an open stream. [docs/observability/](docs/observability/) documents the tiers and the generated inventory.
@@ -42,5 +56,5 @@ Collectors are built in `internal/observability` with `platform-gincommon` const
 
 | File | Describes | Checked by |
 | --- | --- | --- |
-| `docs/swagger/openapi.yaml` | The HTTP surface | a parity test against the router |
+| `docs/swagger/openapi.yaml` | The HTTP surface | a parity test against the router; the problem schemas against `platform-gincommon`; `make contract-breaking` (report only) |
 | `api/asyncapi.yaml` | The consumed event types | a parity test against the `workflow` section of `config/routing.yaml` |

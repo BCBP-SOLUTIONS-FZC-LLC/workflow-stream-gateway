@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-events/v2/pkg/events"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/problem"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/observability"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/usecase"
@@ -32,17 +33,17 @@ func (h *EventsHandler) Ingest(c *gin.Context) {
 	if err != nil {
 		recordEventIngest(unknownEventType, "bad_payload")
 		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
-			writeProblem(c, http.StatusRequestEntityTooLarge, "payload-too-large", "request body exceeds the 10 MiB limit")
+			abortWithProblem(c, problem.NewError(problem.TypePayloadTooLarge, "request body exceeds the 10 MiB limit").WithCause(err))
 			return
 		}
-		writeProblem(c, http.StatusBadRequest, "malformed-envelope", "unable to read request body")
+		abortWithBindingError(c, err)
 		return
 	}
 
 	envelope, err := events.ParseEnvelope[json.RawMessage](body)
 	if err != nil {
 		recordEventIngest(unknownEventType, "bad_payload")
-		writeProblem(c, http.StatusBadRequest, "malformed-envelope", err.Error())
+		abortWithBindingError(c, err)
 		return
 	}
 
@@ -50,7 +51,7 @@ func (h *EventsHandler) Ingest(c *gin.Context) {
 		body, err = decodeGlueFramedData(c.Request.Context(), &envelope)
 		if err != nil {
 			recordEventIngest(unknownEventType, "bad_payload")
-			writeProblem(c, http.StatusBadRequest, "invalid-payload", err.Error())
+			abortWithProblem(c, problem.NewError(typeInvalidPayload, detailUndecodableData).WithCause(err))
 			return
 		}
 	}
@@ -70,13 +71,13 @@ func (h *EventsHandler) Ingest(c *gin.Context) {
 		c.Status(http.StatusOK)
 	case errors.Is(err, usecase.ErrCallerNotAllowed):
 		recordCallerRejection()
-		writeProblem(c, http.StatusForbidden, "forbidden", "the caller may not publish events for this source")
+		abortWithProblem(c, problem.NewForbiddenError("the caller may not publish events for this source"))
 	case errors.Is(err, usecase.ErrInvalidPayload):
 		recordEventIngest(name, "bad_payload")
-		writeProblem(c, http.StatusBadRequest, "invalid-payload", err.Error())
+		abortWithProblem(c, problem.NewError(typeInvalidPayload, detailInvalidPayload).WithCause(err))
 	case err != nil:
 		recordEventIngest(name, "error")
-		writeProblem(c, http.StatusBadGateway, "ingest-failed", "failed to fan out event")
+		abortWithProblem(c, problem.NewError(typeIngestFailed, "failed to fan out event").WithCause(err))
 	default:
 		recordEventIngest(name, "ok")
 		c.Status(http.StatusOK)

@@ -43,20 +43,22 @@ func TestGwCIngest_ABodyOverTenMiBIsA413ProblemWithItsCodeAndDetail(t *testing.T
 	assert.Equal(t, "application/problem+json", rec.Header().Get("Content-Type"))
 	var body map[string]any
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body), rec.Body.String())
+	assert.NotEmpty(t, body["traceId"])
+	assert.NotEmpty(t, body["timestamp"])
+	delete(body, "traceId")
+	delete(body, "timestamp")
 	assert.Equal(t, map[string]any{
-		"type":     "https://errors.bcbp.io/workflow-stream-gateway/payload-too-large",
-		"title":    "Request Entity Too Large",
-		"status":   float64(http.StatusRequestEntityTooLarge),
-		"detail":   "request body exceeds the 10 MiB limit",
-		"instance": "/api/v1/internal/events",
-		"code":     "payload-too-large",
+		"type":      "https://errors.company.com/platform/payload-too-large",
+		"title":     "Payload Too Large",
+		"status":    float64(http.StatusRequestEntityTooLarge),
+		"detail":    "request body exceeds the 10 MiB limit",
+		"instance":  "/api/v1/internal/events",
+		"errorCode": "PAYLOAD_TOO_LARGE",
 	}, body)
 	assert.Equal(t, before+1, obstest.Sum(t, metric, labels))
 }
 
-// A body of exactly 10 MiB is read in full, so it fails on its content (a 400
-// malformed-envelope problem), not on its size.
-func TestGwCIngest_ABodyOfExactlyTenMiBIsReadAndRefusedAsMalformedNotAsTooLarge(t *testing.T) {
+func TestGwCIngest_ABodyOfExactlyTenMiBIsReadAndRefusedAsInvalidJSONNotAsTooLarge(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/internal/events", bytes.NewReader(bytes.Repeat([]byte("x"), gwCTenMiB)))
 	rec := httptest.NewRecorder()
 
@@ -64,10 +66,10 @@ func TestGwCIngest_ABodyOfExactlyTenMiBIsReadAndRefusedAsMalformedNotAsTooLarge(
 
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 	var body struct {
-		Code   string `json:"code"`
-		Detail string `json:"detail"`
+		ErrorCode string `json:"errorCode"`
+		Detail    string `json:"detail"`
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body), rec.Body.String())
-	assert.Equal(t, "malformed-envelope", body.Code)
-	assert.NotEqual(t, "request body exceeds the 10 MiB limit", body.Detail)
+	assert.Equal(t, "VALIDATION_FAILED", body.ErrorCode)
+	assert.Equal(t, "The request body is not valid JSON.", body.Detail)
 }

@@ -5,7 +5,7 @@
 # refuses a request without the system caller identity.
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 : "${GO_PRIVATE_TOKEN:?GO_PRIVATE_TOKEN is required to build the image}"
 image="${SMOKE_IMAGE:-workflow-stream-gateway:smoke}"

@@ -29,16 +29,8 @@ func TestGwB_TicketMint_WithoutARequestContextIsAnUnauthorizedProblem(t *testing
 
 	handler.Mint(c)
 
-	require.Equal(t, http.StatusUnauthorized, rec.Code)
-	assert.Equal(t, "application/problem+json", rec.Header().Get("Content-Type"))
-	assert.JSONEq(t, `{
-		"type": "`+gwBProblemBase+`unauthorized",
-		"title": "Unauthorized",
-		"status": 401,
-		"detail": "missing gateway identity headers",
-		"instance": "/api/v1/stream/tickets",
-		"code": "unauthorized"
-	}`, rec.Body.String())
+	p := gwBAssertProblem(t, rec, http.StatusUnauthorized, "UNAUTHORIZED", "missing gateway identity headers")
+	assert.Equal(t, "/api/v1/stream/tickets", p.Instance)
 	assert.Empty(t, w.tickets.allows, "no rate check")
 	assert.Empty(t, w.tickets.puts, "no ticket stored")
 	assert.Equal(t, beforeAll, obstest.Sum(t, gwBMintedMetric, nil), "a refused mint is not counted")

@@ -28,8 +28,9 @@ x-tenant-roles: iam-system
 {"id": "0190c6a2-7b3e-7f00-9a1b-2c3d4e5f6a72", "type": "WorkflowTaskCreated", "source": "workflow-execution-svc", "specversion": "1", "tenant_id": "broadcast:{{tenant}}", "time": "2026-11-25T10:00:00Z", "data": {"recipients": []}}
 HTTP 400
 [Asserts]
-jsonpath "$.code" == "invalid-payload"
-jsonpath "$.detail" contains "tenant_id must be a lower-case UUID"
+jsonpath "$.errorCode" == "INVALID_PAYLOAD"
+jsonpath "$.type" == "https://errors.company.com/stream-gateway/invalid-payload"
+jsonpath "$.detail" == "the event payload does not match the schema of its type"
 
 POST {{host}}/api/v1/internal/events
 x-user-id: iam-system

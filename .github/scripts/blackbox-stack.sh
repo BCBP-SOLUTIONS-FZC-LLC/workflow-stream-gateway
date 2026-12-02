@@ -4,13 +4,13 @@
 # check off (no mesh sets the caller locally). The checks write events, so use a throwaway Valkey
 # (the compose one is).
 #
-#   scripts/blackbox-stack.sh up     build and start everything, wait until it answers
-#   scripts/blackbox-stack.sh down   stop everything
+#   .github/scripts/blackbox-stack.sh up     build and start everything, wait until it answers
+#   .github/scripts/blackbox-stack.sh down   stop everything
 #
 # Ports: 8080 the API, 9090 its metrics, 6380 Valkey. Logs and the binary go to .coverage/blackbox.
 set -euo pipefail
 
-root="$(cd "$(dirname "$0")/.." && pwd)"
+root="$(cd "$(dirname "$0")/../.." && pwd)"
 work="$root/.coverage/blackbox"
 pidfile="$work/gateway.pid"
 project="workflow-stream-gateway-blackbox"

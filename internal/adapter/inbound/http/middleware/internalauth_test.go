@@ -1,7 +1,7 @@
 package middleware
 
 import (
-	"encoding/json"
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -9,6 +9,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/problem"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/domain"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/observability/obstest"
@@ -54,13 +56,11 @@ func TestRequireSystemCaller(t *testing.T) {
 				return
 			}
 			assert.Equal(t, "application/problem+json", rec.Header().Get("Content-Type"))
-			var p struct {
-				Code     string `json:"code"`
-				Detail   string `json:"detail"`
-				Instance string `json:"instance"`
-			}
-			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &p))
-			assert.Equal(t, "unauthorized", p.Code)
+			p, err := problem.Decode(bytes.NewReader(rec.Body.Bytes()))
+			require.NoError(t, err)
+			assert.Equal(t, problem.TypeUnauthorized.URI(""), p.Type)
+			assert.Equal(t, "UNAUTHORIZED", p.ErrorCode)
+			assert.NotEmpty(t, p.TraceID)
 			assert.Equal(t, "missing or invalid internal caller identity", p.Detail)
 			assert.Equal(t, "/internal/events", p.Instance)
 		})

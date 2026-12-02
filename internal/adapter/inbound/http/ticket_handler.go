@@ -8,7 +8,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/pkg/gincommon"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/problem"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/domain"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/observability"
@@ -32,13 +33,13 @@ func NewTicketHandler(tickets *usecase.TicketService) *TicketHandler {
 func (h *TicketHandler) Mint(c *gin.Context) {
 	rc, ok := gincommon.RequestContext(c)
 	if !ok || rc.TenantID == "" || rc.UserID == "" {
-		writeProblem(c, http.StatusUnauthorized, "unauthorized", "missing gateway identity headers")
+		abortWithProblem(c, problem.NewUnauthorizedError("missing gateway identity headers"))
 		return
 	}
 
 	departments := splitDepartments(c.GetHeader(headerDepartments))
 	if !canonicalIdentity(rc.TenantID, rc.UserID, departments) {
-		writeProblem(c, http.StatusUnauthorized, "unauthorized", "invalid gateway identity headers")
+		abortWithProblem(c, problem.NewUnauthorizedError("invalid gateway identity headers"))
 		return
 	}
 
@@ -56,11 +57,11 @@ func (h *TicketHandler) Mint(c *gin.Context) {
 	switch {
 	case errors.Is(err, usecase.ErrRateLimited):
 		recordTicketMint("rate_limited")
-		writeProblem(c, http.StatusTooManyRequests, "rate-limited", "ticket mint rate limit exceeded")
+		abortWithProblem(c, problem.NewRateLimitError("ticket mint rate limit exceeded"))
 		return
 	case err != nil:
 		recordTicketMint("valkey_unavailable")
-		writeProblem(c, http.StatusServiceUnavailable, "unavailable", "ticket store unavailable")
+		abortWithProblem(c, problem.NewServiceUnavailableError("ticket store unavailable").WithCause(err))
 		return
 	}
 

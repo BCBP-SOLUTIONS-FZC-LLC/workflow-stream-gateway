@@ -1,6 +1,6 @@
 services:
   valkey:
-    image: valkey/valkey:8-alpine
+    image: valkey/valkey:9.2-alpine
     container_name: workflow-stream-gateway-valkey
     ports:
       - "6380:6379"

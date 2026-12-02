@@ -17,8 +17,11 @@ x-user-id: user-1
 x-tenant-roles: member
 HTTP 401
 [Asserts]
-jsonpath "$.code" == "unauthorized"
+header "Content-Type" contains "application/problem+json"
+jsonpath "$.errorCode" == "UNAUTHORIZED"
+jsonpath "$.type" == "https://errors.company.com/platform/unauthorized"
 jsonpath "$.detail" == "invalid gateway identity headers"
+jsonpath "$.traceId" exists
 
 POST {{host}}/api/v1/stream/tickets
 x-tenant-id: {{tenant}}:other
@@ -40,10 +43,10 @@ HTTP 401
 GET {{host}}/api/v1/stream
 HTTP 401
 [Asserts]
-jsonpath "$.code" == "unauthorized"
+jsonpath "$.errorCode" == "UNAUTHORIZED"
 jsonpath "$.detail" == "missing ticket query parameter"
 
 GET {{host}}/api/v1/stream?ticket=not-a-ticket-{{run}}
 HTTP 401
 [Asserts]
-jsonpath "$.code" == "unauthorized"
+jsonpath "$.errorCode" == "UNAUTHORIZED"

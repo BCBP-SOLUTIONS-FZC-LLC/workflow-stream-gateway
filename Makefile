@@ -44,7 +44,7 @@ COVER_PKG_FLOORS := internal/observability:90 cmd/server:85
 
 .PHONY: test-integration merge-coverage helm-lint helm-test helm-policy-check helm-namespace-check helm-authz-check lint-workflows pin-base-images metrics-lint metrics-inventory all tools setup install-hooks build dev test test-ci \
         cover cover-func cover-html cover-check cover-check-pkg \
-        tidy fmt-check fix check lint lint-fix arch-lint vuln \
+        tidy fmt-check fix check lint lint-fix arch-lint platform-guards vuln \
         docker-build docker-lint docker-trivy docker-check smoke-test fuzz hurl fuzz-api fuzz-internal-api blackbox blackbox-up blackbox-down alerts-test contract-breaking \
         clean help
 
@@ -55,12 +55,13 @@ setup:
 	@[ -f .env ] || cp .env.example .env
 	@$(MAKE) install-hooks
 
-## install-hooks: Install .githooks/pre-commit into .git/hooks
+## install-hooks: Install .githooks/pre-commit and pre-push into .git/hooks
 install-hooks:
 	@mkdir -p .git/hooks
-	@cp .githooks/pre-commit .git/hooks/pre-commit
-	@chmod +x .git/hooks/pre-commit
-	@echo "✓ installed git hooks"
+	@for hook in pre-commit pre-push; do \
+		cp .githooks/$$hook .git/hooks/$$hook && chmod +x .git/hooks/$$hook; \
+	done
+	@echo "✓ Installed git hooks (pre-commit, pre-push)"
 
 ## tools: Install dev tooling into .tools/
 tools:
@@ -147,11 +148,11 @@ FUZZ_SEED         ?= 1
 
 ## blackbox-up: Start the black-box stack (the compose Valkey and the gateway built from this checkout)
 blackbox-up:
-	@bash scripts/blackbox-stack.sh up
+	@bash .github/scripts/blackbox-stack.sh up
 
 ## blackbox-down: Stop the black-box stack
 blackbox-down:
-	@bash scripts/blackbox-stack.sh down
+	@bash .github/scripts/blackbox-stack.sh down
 
 ## blackbox: Start the stack, run hurl, fuzz-api and fuzz-internal-api against it, stop it
 blackbox:
@@ -190,7 +191,7 @@ fuzz-internal-api:
 
 ## merge-coverage: Merge the unit and integration profiles into coverage.out
 merge-coverage:
-	@python3 scripts/merge_coverage.py $(COVERAGE_DIR)/unit.out $(COVERAGE_DIR)/integration.out | grep -v "/obstest/" > $(COVER_PROFILE)
+	@python3 .github/scripts/merge_coverage.py $(COVERAGE_DIR)/unit.out $(COVERAGE_DIR)/integration.out | grep -v "/obstest/" > $(COVER_PROFILE)
 	@echo "✓ $(COVER_PROFILE) merged from unit + integration suites"
 
 ## test-ci: Run unit and integration suites with merged coverage
@@ -272,6 +273,7 @@ check:
 	$(GOLANGCI) run --build-tags=integration ./...
 	$(GOARCHLINT) check --project-path .
 	go vet ./cmd/... ./internal/...
+	@$(MAKE) platform-guards
 	@$(MAKE) metrics-lint
 	@$(MAKE) helm-lint
 	@$(MAKE) alerts-test
@@ -290,6 +292,11 @@ lint-fix:
 ## arch-lint: Enforce the domain/usecase/adapter/cmd import-direction rules
 arch-lint:
 	$(GOARCHLINT) check --project-path .
+
+## platform-guards: Source scans that keep the service off any database and its events on platform-events (complements the depguard lint rules)
+platform-guards:
+	@bash .github/scripts/check-database-access.sh
+	@bash .github/scripts/check-events-platform.sh
 
 ## metrics-lint: Observability standard: collector naming, metricslint on a real scrape, alert and doc references, inventory drift
 metrics-lint:
@@ -352,9 +359,9 @@ helm-policy-check:
 	[ "$$(render -s templates/httproute.yaml | grep -c '^kind: HTTPRoute')" = 2 ] \
 		|| { echo "helm-policy-check: the ticket and stream paths need separate routes so each carries its own policy"; exit 1; }
 
-## contract-breaking: Fail on a breaking change to docs/swagger/openapi.yaml against CONTRACT_BASE_REF (default origin/main)
+## contract-breaking: Report (never fail on) the breaking changes docs/swagger/openapi.yaml makes against CONTRACT_BASE_REF (default origin/main)
 contract-breaking:
-	@OASDIFF=$(OASDIFF) bash scripts/contract-breaking.sh
+	@OASDIFF=$(OASDIFF) bash .github/scripts/contract-breaking.sh
 
 ## alerts-test: Unit-test every alert rule the chart renders with promtool (a local promtool, else the Prometheus image)
 PROMTOOL_IMAGE ?= prom/prometheus:v3.7.3
@@ -409,7 +416,7 @@ docker-build:
 ## docker-lint: Lint the Dockerfile with hadolint
 docker-lint:
 	$(HADOLINT) --config .hadolint.yaml Dockerfile
-	@scripts/dockerfile-credentials-check.sh
+	@.github/scripts/dockerfile-credentials-check.sh
 
 ## docker-trivy: Scan source and dependencies for HIGH/CRITICAL CVEs
 docker-trivy:
@@ -417,7 +424,7 @@ docker-trivy:
 
 ## smoke-test: Build the image and check it end to end against a real Valkey (requires GO_PRIVATE_TOKEN in env)
 smoke-test:
-	bash scripts/smoke-test.sh
+	bash .github/scripts/smoke-test.sh
 
 ## docker-check: Dockerfile lint + dependency CVE scan (no image build required)
 docker-check: docker-lint docker-trivy
@@ -435,8 +442,8 @@ help:
 
 ## design-sync-check: Fail if a document kept in the design repository too differs (DESIGN_DIR=<checkout> reads it locally, else GH_TOKEN reads Haroon-BCBP/design)
 design-sync-check:
-	@scripts/design-sync-check.sh
+	@.github/scripts/design-sync-check.sh
 
 ## design-sync-check-test: Test the design-sync-check script against throwaway directories
 design-sync-check-test:
-	@scripts/design-sync-check_test.sh
+	@.github/scripts/design-sync-check_test.sh

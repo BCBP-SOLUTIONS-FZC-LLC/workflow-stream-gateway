@@ -93,7 +93,7 @@ func TestGwB_Integration_Stream_ACorruptStoredTicketIsAnUnavailableProblem(t *te
 
 	rec := gwBServe(r, httptest.NewRequest(http.MethodGet, gwBStreamPath+"?ticket=tok", nil))
 
-	gwBAssertProblem(t, rec, http.StatusServiceUnavailable, "unavailable", "ticket store unavailable")
+	gwBAssertProblem(t, rec, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "ticket store unavailable")
 	assert.Equal(t, before+1, obstest.Sum(t, gwBRejectedMetric, labels))
 	n, err := client.Exists(ctx, gwBCountKey).Result()
 	require.NoError(t, err)
@@ -115,7 +115,7 @@ func TestGwB_Integration_Stream_AFailingAcquireScriptIsAnUnavailableProblemWithT
 
 	rec := gwBServe(r, httptest.NewRequest(http.MethodGet, gwBStreamPath+"?ticket=tok", nil))
 
-	gwBAssertProblem(t, rec, http.StatusServiceUnavailable, "unavailable", "connection store unavailable")
+	gwBAssertProblem(t, rec, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "connection store unavailable")
 	assert.Equal(t, before+1, obstest.Sum(t, gwBRejectedMetric, labels))
 	assert.Equal(t, openBefore, obstest.Sum(t, gwBOpenMetric, nil))
 	value, err := client.Get(ctx, gwBCountKey).Result()
@@ -141,7 +141,7 @@ func TestGwB_Integration_Stream_ACounterSeededAtTheCapIsRefusedAndLeftAsItWas(t 
 
 	rec := gwBServe(r, httptest.NewRequest(http.MethodGet, gwBStreamPath+"?ticket=tok", nil))
 
-	gwBAssertProblem(t, rec, http.StatusTooManyRequests, "connection-cap-exceeded", "concurrent connection cap exceeded")
+	gwBAssertProblem(t, rec, http.StatusTooManyRequests, "CONNECTION_CAP_EXCEEDED", "concurrent connection cap exceeded")
 	assert.Empty(t, rec.Header().Get("Retry-After"))
 	assert.Equal(t, before+1, obstest.Sum(t, gwBRejectedMetric, labels))
 	assert.Equal(t, openBefore, obstest.Sum(t, gwBOpenMetric, nil))
