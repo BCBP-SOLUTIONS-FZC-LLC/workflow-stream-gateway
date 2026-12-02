@@ -89,11 +89,14 @@ jobs:
       - name: Alert rule unit tests (promtool)
         run: make alerts-test
 
-      # The event consumer and browsers call this spec's routes.
-      - name: Contract breaking-change gate
+      # Reports the breaking changes against main as warnings; it never fails on one.
+      - name: Contract breaking-change report
         env:
           CONTRACT_BASE_REF: origin/main
         run: make contract-breaking
+
+      - name: Platform-library guards
+        run: make platform-guards
 
       - name: Lint GitHub Actions workflows
         run: make lint-workflows
