@@ -1,8 +1,8 @@
 package http
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -16,13 +16,16 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/problem"
+
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/adapter/outbound/routingfile"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/domain"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/usecase"
 )
 
 const (
-	gwBProblemBase    = "https://errors.bcbp.io/workflow-stream-gateway/"
+	gwBPlatformType   = "https://errors.company.com/platform/"
+	gwBGatewayType    = "https://errors.company.com/stream-gateway/"
 	gwBIngestMetric   = "workflow_stream_gateway_internal_events_ingest_total"
 	gwBRejectedMetric = "workflow_stream_gateway_connections_rejected_total"
 	gwBOpenMetric     = "workflow_stream_gateway_connections_open"
@@ -291,38 +294,44 @@ func gwBSystemPost(target, body string) *http.Request {
 	return req
 }
 
-type gwBProblem struct {
-	Type      string `json:"type"`
-	Title     string `json:"title"`
-	Status    int    `json:"status"`
-	Detail    string `json:"detail"`
-	Instance  string `json:"instance"`
-	Code      string `json:"code"`
-	RequestID string `json:"request_id"`
+var gwBProblemTypes = map[string]string{
+	"UNAUTHORIZED":            gwBPlatformType + "unauthorized",
+	"FORBIDDEN":               gwBPlatformType + "forbidden",
+	"ROUTE_NOT_FOUND":         gwBPlatformType + "not-found",
+	"METHOD_NOT_ALLOWED":      gwBPlatformType + "method-not-allowed",
+	"PAYLOAD_TOO_LARGE":       gwBPlatformType + "payload-too-large",
+	"VALIDATION_FAILED":       gwBPlatformType + "validation-failed",
+	"RATE_LIMIT_EXCEEDED":     gwBPlatformType + "rate-limit-exceeded",
+	"SERVICE_UNAVAILABLE":     gwBPlatformType + "service-unavailable",
+	"INTERNAL_ERROR":          gwBPlatformType + "internal-error",
+	"INVALID_PAYLOAD":         gwBGatewayType + "invalid-payload",
+	"CONNECTION_CAP_EXCEEDED": gwBGatewayType + "connection-cap-exceeded",
+	"INGEST_FAILED":           gwBGatewayType + "ingest-failed",
 }
 
-// gwBAssertProblem checks the status line, the media type and the whole problem body.
-func gwBAssertProblem(t *testing.T, rec *httptest.ResponseRecorder, status int, code, detail string) gwBProblem {
+func gwBAssertProblem(t *testing.T, rec *httptest.ResponseRecorder, status int, code, detail string) *problem.Problem {
 	t.Helper()
 	p := gwBAssertProblemShape(t, rec, status, code)
 	assert.Equal(t, detail, p.Detail)
 	return p
 }
 
-// gwBAssertProblemShape checks everything about a problem except its detail text.
-func gwBAssertProblemShape(t *testing.T, rec *httptest.ResponseRecorder, status int, code string) gwBProblem {
+func gwBAssertProblemShape(t *testing.T, rec *httptest.ResponseRecorder, status int, code string) *problem.Problem {
 	t.Helper()
 	require.Equal(t, status, rec.Code, rec.Body.String())
 	assert.Equal(t, "application/problem+json", rec.Header().Get("Content-Type"))
-	var p gwBProblem
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &p), rec.Body.String())
-	assert.Equal(t, gwBProblemBase+code, p.Type)
-	assert.Equal(t, code, p.Code)
+	p, err := problem.Decode(bytes.NewReader(rec.Body.Bytes()))
+	require.NoError(t, err, rec.Body.String())
+	require.Contains(t, gwBProblemTypes, code, "the test names a code the catalogue does not hold")
+	assert.Equal(t, gwBProblemTypes[code], p.Type)
+	assert.Equal(t, code, p.ErrorCode)
 	assert.Equal(t, status, p.Status)
-	assert.Equal(t, http.StatusText(status), p.Title)
+	assert.NotEmpty(t, p.Title)
 	assert.NotEmpty(t, p.Instance)
-	assert.NotEmpty(t, p.RequestID)
-	assert.Equal(t, rec.Header().Get("X-Request-ID"), p.RequestID)
+	assert.NotEmpty(t, p.TraceID)
+	assert.NotEmpty(t, p.Timestamp)
+	assert.NotContains(t, rec.Body.String(), "request_id")
+	assert.NotContains(t, rec.Body.String(), "trace_id")
 	return p
 }
 

@@ -1,7 +1,6 @@
 package http
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -31,11 +30,8 @@ func TestRouter_AnUndeclaredMethodOnAKnownPathIsMethodNotAllowed(t *testing.T) {
 
 			require.Equal(t, http.StatusMethodNotAllowed, w.Code, w.Body.String())
 			assert.Equal(t, tc.allow, w.Header().Get("Allow"))
-			assert.Contains(t, w.Header().Get("Content-Type"), "application/problem+json")
-			var problem problemDetails
-			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &problem))
-			assert.Equal(t, "method-not-allowed", problem.Code)
-			assert.Equal(t, tc.path, problem.Instance)
+			p := gwBAssertProblem(t, w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "The route does not support the request method.")
+			assert.Equal(t, tc.path, p.Instance)
 		})
 	}
 }

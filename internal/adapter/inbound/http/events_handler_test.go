@@ -260,7 +260,7 @@ func TestEventsHandler_Ingest_ACallerOutsideTheSectionIsForbidden(t *testing.T) 
 			rec := postEventWithCert(r, validTaskCreatedEnvelope, cert)
 
 			assert.Equal(t, http.StatusForbidden, rec.Code)
-			assert.Contains(t, rec.Body.String(), `"code":"forbidden"`)
+			assert.Contains(t, rec.Body.String(), `"errorCode":"FORBIDDEN"`)
 			assert.Equal(t, 0, store.appendCalls+store.broadcastCalls+store.departmentCalls)
 		})
 	}

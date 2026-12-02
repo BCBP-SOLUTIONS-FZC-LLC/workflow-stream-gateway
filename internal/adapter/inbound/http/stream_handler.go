@@ -9,6 +9,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/problem"
+
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/observability"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/usecase"
 )
@@ -25,7 +27,7 @@ func NewStreamHandler(stream *usecase.StreamService, stopping context.Context) *
 func (h *StreamHandler) Stream(c *gin.Context) {
 	token := c.Query("ticket")
 	if token == "" {
-		writeProblem(c, http.StatusUnauthorized, "unauthorized", "missing ticket query parameter")
+		abortWithProblem(c, problem.NewUnauthorizedError("missing ticket query parameter"))
 		return
 	}
 
@@ -33,23 +35,23 @@ func (h *StreamHandler) Stream(c *gin.Context) {
 	switch {
 	case errors.Is(err, usecase.ErrTicketNotFound):
 		recordConnectionRejected("invalid_ticket")
-		writeProblem(c, http.StatusUnauthorized, "unauthorized", "ticket missing or expired")
+		abortWithProblem(c, problem.NewUnauthorizedError("ticket missing or expired"))
 		return
 	case err != nil:
 		recordConnectionRejected("valkey_unavailable")
-		writeProblem(c, http.StatusServiceUnavailable, "unavailable", "ticket store unavailable")
+		abortWithProblem(c, problem.NewServiceUnavailableError("ticket store unavailable").WithCause(err))
 		return
 	}
 
 	acquired, err := h.stream.AcquireConnection(c.Request.Context(), ticket.TenantID, ticket.UserID)
 	if err != nil {
 		recordConnectionRejected("valkey_unavailable")
-		writeProblem(c, http.StatusServiceUnavailable, "unavailable", "connection store unavailable")
+		abortWithProblem(c, problem.NewServiceUnavailableError("connection store unavailable").WithCause(err))
 		return
 	}
 	if !acquired {
 		recordConnectionRejected("cap_exceeded")
-		writeProblem(c, http.StatusTooManyRequests, "connection-cap-exceeded", "concurrent connection cap exceeded")
+		abortWithProblem(c, problem.NewError(typeConnectionCapExceeded, "concurrent connection cap exceeded"))
 		return
 	}
 	if observability.ConnectionsOpen != nil {

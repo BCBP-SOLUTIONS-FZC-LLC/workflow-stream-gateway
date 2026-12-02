@@ -8,7 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/pkg/gincommon"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/adapter/inbound/http/middleware"
 )
@@ -57,24 +57,14 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 	internalGroup.POST("/events", cfg.EventsHandler.Ingest)
 
 	r.GET("/api/v1/stream", cfg.StreamHandler.Stream)
-	r.NoRoute(notFound)
 	r.HandleMethodNotAllowed = true
-	r.NoMethod(methodNotAllowed)
 
 	return r
 }
 
-func methodNotAllowed(c *gin.Context) {
-	writeProblem(c, http.StatusMethodNotAllowed, "method-not-allowed", c.Request.Method+" is not allowed on "+c.Request.URL.EscapedPath())
-}
-
-func notFound(c *gin.Context) {
-	writeProblem(c, http.StatusNotFound, "not-found", "no route matches "+c.Request.Method+" "+c.Request.URL.EscapedPath())
-}
-
 func refuseEncodedSlash(c *gin.Context) {
 	if strings.Contains(strings.ToLower(c.Request.URL.RawPath), "%2f") {
-		notFound(c)
+		abortRouteNotFound(c)
 		return
 	}
 	c.Next()

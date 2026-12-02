@@ -20,7 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/pkg/gincommon"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
 
 	gwhttp "github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/adapter/inbound/http"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/adapter/outbound/valkey"
@@ -334,7 +334,7 @@ func TestGwCTicketStore_GetTicketTellsAMissingACorruptAndAFailedReadApart(t *tes
 }
 
 // When the ticket SET fails, nothing is stored, the mint is an error rather than
-// a token, and the HTTP answer is the 503 "unavailable" problem.
+// a token, and the HTTP answer is the shared 503 SERVICE_UNAVAILABLE problem.
 func TestGwCTicketStore_AFailingSetStoresNothingAndTheMintAnswers503(t *testing.T) {
 	obstest.Init(t)
 	client := gwCClient(t)
@@ -378,18 +378,18 @@ func TestGwCTicketStore_AFailingSetStoresNothingAndTheMintAnswers503(t *testing.
 	require.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
 	assert.Equal(t, "application/problem+json", rec.Header().Get("Content-Type"))
 	var problem struct {
-		Type, Title, Detail, Instance, Code string
-		Status                              int
-		RequestID                           string `json:"request_id"`
+		Type, Title, Detail, Instance, ErrorCode, TraceID string
+		Status                                            int
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &problem), rec.Body.String())
-	assert.Equal(t, "https://errors.bcbp.io/workflow-stream-gateway/unavailable", problem.Type)
+	assert.Equal(t, "https://errors.company.com/platform/service-unavailable", problem.Type)
 	assert.Equal(t, "Service Unavailable", problem.Title)
 	assert.Equal(t, http.StatusServiceUnavailable, problem.Status)
 	assert.Equal(t, "ticket store unavailable", problem.Detail)
 	assert.Equal(t, "/api/v1/stream/tickets", problem.Instance)
-	assert.Equal(t, "unavailable", problem.Code)
-	assert.NotEmpty(t, problem.RequestID)
+	assert.Equal(t, "SERVICE_UNAVAILABLE", problem.ErrorCode)
+	assert.NotEmpty(t, problem.TraceID)
+	assert.NotContains(t, rec.Body.String(), "injected set failure", "the cause stays in the logs")
 	assert.NotContains(t, rec.Body.String(), "token", "no ticket is returned")
 	assert.Equal(t, before+1, obstest.Sum(t, metric, labels))
 

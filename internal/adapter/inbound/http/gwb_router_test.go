@@ -44,7 +44,7 @@ func TestGwB_EncodedSlash_IsANotFoundProblemBeforeEveryIdentityCheck(t *testing.
 
 			rec := w.serve(r, httptest.NewRequest(tc.method, tc.target, nil))
 
-			gwBAssertProblemShape(t, rec, http.StatusNotFound, "not-found")
+			gwBAssertProblem(t, rec, http.StatusNotFound, "ROUTE_NOT_FOUND", "No route matches the request path.")
 			assert.Zero(t, w.events.total())
 			assert.Empty(t, w.tickets.gets)
 			assert.Empty(t, w.tickets.puts)

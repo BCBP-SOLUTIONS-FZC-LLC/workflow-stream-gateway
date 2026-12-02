@@ -14,7 +14,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/pkg/gincommon"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/problem"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/domain"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/observability/obstest"
@@ -139,14 +140,28 @@ func TestNewRouter_AProblemCarriesTheCorrelationIDs(t *testing.T) {
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/stream", nil))
 
 	assert.Equal(t, "application/problem+json", w.Header().Get("Content-Type"))
-	var problem struct {
-		TraceID   string `json:"trace_id"`
+	var body struct {
+		TraceID   string `json:"traceId"`
 		RequestID string `json:"request_id"`
 	}
-	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &problem))
-	assert.NotEmpty(t, problem.RequestID)
-	assert.Equal(t, w.Header().Get("X-Request-ID"), problem.RequestID)
-	assert.Equal(t, w.Header().Get("X-Trace-ID"), problem.TraceID)
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	assert.NotEmpty(t, body.TraceID)
+	assert.Empty(t, body.RequestID, "the request id travels in the X-Request-ID header only")
+	assert.NotEmpty(t, w.Header().Get("X-Request-ID"))
+}
+
+func TestNewRouter_ATraceparentNamesTheProblemsTraceID(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := NewRouter(testRouterConfig())
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/stream", nil)
+	req.Header.Set("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	p, err := problem.Decode(strings.NewReader(w.Body.String()))
+	require.NoError(t, err)
+	assert.Equal(t, "4bf92f3577b34da6a3ce929d0e0e4736", p.TraceID)
 }
 
 func TestNewRouter_RefusalsAreProblemsWithTheGatewaysCodes(t *testing.T) {
@@ -159,24 +174,30 @@ func TestNewRouter_RefusalsAreProblemsWithTheGatewaysCodes(t *testing.T) {
 		status       int
 		code         string
 	}{
-		"an unknown path":                          {http.MethodGet, "/api/v1/nothing-here", http.StatusNotFound, "not-found"},
-		"an internal call with no caller identity": {http.MethodPost, "/api/v1/internal/events", http.StatusUnauthorized, "unauthorized"},
+		"an unknown path":                          {http.MethodGet, "/api/v1/nothing-here", http.StatusNotFound, "ROUTE_NOT_FOUND"},
+		"a known path with another method":         {http.MethodDelete, "/api/v1/stream/tickets", http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED"},
+		"an internal call with no caller identity": {http.MethodPost, "/api/v1/internal/events", http.StatusUnauthorized, "UNAUTHORIZED"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
 
-			assert.Equal(t, tc.status, w.Code)
-			assert.Equal(t, "application/problem+json", w.Header().Get("Content-Type"))
-			var problem struct {
-				Code      string `json:"code"`
-				RequestID string `json:"request_id"`
-			}
-			assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &problem))
-			assert.Equal(t, tc.code, problem.Code)
-			assert.Equal(t, w.Header().Get("X-Request-ID"), problem.RequestID)
+			gwBAssertProblemShape(t, w, tc.status, tc.code)
 		})
 	}
+}
+
+func TestNewRouter_APanicIsAnInternalErrorProblemThatHidesItsCause(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := NewRouter(testRouterConfig())
+	r.GET("/panics", func(*gin.Context) { panic("secret valkey address 10.0.0.7") })
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/panics", nil))
+
+	p := gwBAssertProblemShape(t, w, http.StatusInternalServerError, "INTERNAL_ERROR")
+	assert.Empty(t, p.Detail)
+	assert.NotContains(t, w.Body.String(), "10.0.0.7")
 }
 
 func TestNewRouter_TicketMint_GatewayIdentityWithoutTheSystemRoleSucceeds(t *testing.T) {

@@ -6,8 +6,14 @@ info:
     Real-time dashboard push. Projects Execution Service's outbound domain events
     to the browser over Server-Sent Events (SSE). Stateless except for Valkey
     (ticket store, per-user event streams, connection/rate counters). See
-    workflow_stream_gateway.md for the full LLD. A path no route serves, and any
-    path that contains an encoded slash, answers a `not-found` problem (404).
+    workflow_stream_gateway.md for the full LLD. Every error is the platform's shared
+    RFC 9457 problem (`application/problem+json`, schema `ProblemDetails`): its
+    `errorCode` is the stable machine-readable code and `traceId` the correlation id;
+    the request id is the `X-Request-ID` response header only. A path no route
+    serves, and any path that contains an encoded slash, answers `404
+    ROUTE_NOT_FOUND`; a method a known path does not serve answers `405
+    METHOD_NOT_ALLOWED` with an `Allow` header; an unexpected failure or a panic
+    answers `500 INTERNAL_ERROR` with no detail.
 
 servers:
   - url: https://api.internal/stream
@@ -103,56 +109,80 @@ components:
           type: integer
           example: 60
 
-    PlatformError:
-      type: object
-      description: >
-        The shared platform middleware's own flat error body, sent when it refuses a request
-        before this service's handler runs (for example a gateway identity that is missing).
-      required: [error, status]
-      properties:
-        error:
-          type: string
-          example: "missing or invalid authentication headers"
-        status:
-          type: integer
-          example: 401
-        trace_id:
-          type: string
-        request_id:
-          type: string
-
     ProblemDetails:
       type: object
-      description: RFC-9457 problem-details body, matching this platform's shared error convention.
-      required: [type, title, status, detail, instance, code]
+      description: >-
+        RFC 9457 problem details with the platform extensions. A problem type may add
+        its own extension members (RFC 9457 §3.2), sent at the top level after the
+        members below; a service documents them by extending this schema with allOf.
+        Clients ignore extension members they do not know.
+      required: [type, title, status]
       properties:
         type:
           type: string
-          format: uri
-          example: "https://errors.bcbp.io/workflow-stream-gateway/unauthorized"
+          format: uri-reference
+          description: Stable type URI, https://errors.company.com/{domain}/{error}, or about:blank.
+          example: https://errors.company.com/platform/not-found
         title:
           type: string
-          example: "Unauthorized"
+          description: Fixed summary of the problem type.
+          example: Not Found
         status:
           type: integer
-          example: 401
+          format: int32
+          minimum: 400
+          maximum: 599
+          description: HTTP status code of this response.
+          example: 404
         detail:
           type: string
-          example: "missing or invalid ticket"
+          description: Occurrence-specific explanation. Absent on 5xx internal errors.
+          example: Tender 123 was not found.
         instance:
           type: string
-          example: "/api/v1/stream"
+          format: uri-reference
+          description: Request path of the occurrence.
+          example: /api/tenders/123
+        traceId:
+          type: string
+          description: Correlation id for logs and traces (W3C trace-id or x-request-id).
+          example: 4bf92f3577b34da6a3ce929d0e0e4736
+        errorCode:
+          type: string
+          pattern: "^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$"
+          description: Stable machine-readable error code.
+          example: TENDER_NOT_FOUND
+        tenantId:
+          type: string
+          description: Tenant of the verified request context, when there is one.
+          example: tenant-001
+        timestamp:
+          type: string
+          format: date-time
+          description: When the problem was created (RFC 3339, UTC).
+          example: "2026-10-15T10:45:22Z"
+        validationErrors:
+          type: array
+          description: Invalid fields of a validation-failed problem.
+          items:
+            $ref: "#/components/schemas/ValidationError"
+      additionalProperties: true
+    ValidationError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+          description: JSON path of the invalid field.
+          example: deadline
+        message:
+          type: string
+          description: Fixed message; never the rejected value.
+          example: must be in the future
         code:
           type: string
-          example: "unauthorized"
-        trace_id:
-          type: string
-          description: The trace id, equal to the X-Trace-ID response header.
-          example: "4bf92f3577b34da6a3ce929d0e0e4736"
-        request_id:
-          type: string
-          description: The request id, equal to the X-Request-ID response header.
-          example: "b1a2c3d4-e5f6-7890-abcd-1234567890ef"
+          description: Optional stable machine-readable code of this field error.
+          example: DUPLICATE_SEQUENCE_FLOW
 
     Envelope:
       type: object
@@ -244,13 +274,17 @@ paths:
       operationId: getReadyz
       tags: [Ops]
       summary: Readiness probe
-      description: Returns 200 while Valkey answers; only pulls the pod out of rotation, never restarts it. The body is empty.
+      description: Returns 200 with an empty body while Valkey answers; only pulls the pod out of rotation, never restarts it.
       security: []
       responses:
         "200":
           description: Valkey answers.
         "503":
-          description: Valkey is unreachable.
+          description: Valkey is unreachable. `SERVICE_UNAVAILABLE`, written by the shared library.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 
   /api/v1/stream/tickets:
     post:
@@ -277,32 +311,36 @@ paths:
                 $ref: '#/components/schemas/TicketMintResponse'
         "401":
           description: >
-            The gateway identity headers are missing, or the tenant, user or a
+            `UNAUTHORIZED`. The gateway identity headers are missing (refused by the
+            shared library before the handler runs), or the tenant, user or a
             department id is not a lower-case UUID; only a request that bypassed
-            the gateway sends either. A missing identity is refused by the shared
-            platform middleware in its own flat body (application/json); an id in
-            the wrong form by this service (application/problem+json).
+            the gateway sends either.
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PlatformError'
         "413":
-          description: Request body larger than 10 MiB. Non-retryable.
+          description: "`PAYLOAD_TOO_LARGE`. Request body larger than 10 MiB. Non-retryable."
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         "429":
-          description: Ticket-mint rate limit exceeded (10/minute per tenant+user).
+          description: "`RATE_LIMIT_EXCEEDED`. Ticket-mint rate limit exceeded (10/minute per tenant+user)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        "500":
+          description: "`INTERNAL_ERROR`. An unexpected failure; no detail."
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         "503":
-          description: Valkey unreachable — fails closed, not open.
+          description: >
+            `SERVICE_UNAVAILABLE`. Valkey unreachable (fails closed, not open), or the
+            request outlived its 30-second deadline (`REQUEST_TIMEOUT`).
           content:
             application/problem+json:
               schema:
@@ -356,19 +394,25 @@ paths:
               schema:
                 type: string
         "401":
-          description: Ticket missing, expired, or not found.
+          description: "`UNAUTHORIZED`. Ticket missing, expired, or not found."
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         "429":
-          description: Per-user connection cap exceeded (5 concurrent).
+          description: "`CONNECTION_CAP_EXCEEDED`. Per-user connection cap exceeded (5 concurrent); no Retry-After."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        "500":
+          description: "`INTERNAL_ERROR`. An unexpected failure before the stream opens; no detail."
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         "503":
-          description: Valkey unreachable at ticket-validation time — fails closed.
+          description: "`SERVICE_UNAVAILABLE`. Valkey unreachable at ticket validation or connection counting — fails closed."
           content:
             application/problem+json:
               schema:
@@ -402,40 +446,55 @@ paths:
             pair of source and type (accepted and ignored).
         "400":
           description: >
-            Malformed envelope (unparseable JSON, or missing id/type/source/time), a
-            `tenant_id` that is not a lower-case UUID, or a payload that is not a JSON object, a missing or null `recipients`, a `recipients`
-            that is not a list, or an entry that is not {kind: user or department, id: a
-            lower-case UUID}.
-            Non-retryable.
+            Non-retryable. `VALIDATION_FAILED`: a body that cannot be read or bound as an
+            envelope (not JSON, not an object, or missing id/type/source/time), with the
+            library's fixed detail and never the parser's text. `INVALID_PAYLOAD`: a
+            `tenant_id` that is not a lower-case UUID, a payload that is not a JSON
+            object, a missing or null `recipients`, a `recipients` that is not a list, an
+            entry that is not {kind: user or department, id: a lower-case UUID}, or a
+            `dataschema` whose `data` is not a schema-registry frame of plain JSON.
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         "401":
-          description: Missing or invalid internal caller identity.
+          description: "`UNAUTHORIZED`. Missing or invalid internal caller identity."
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         "403":
           description: >
-            The caller's mesh identity (the last element of X-Forwarded-Client-Cert, set by the
-            sidecar) is not among the callers the routing file names for the event's source.
+            `FORBIDDEN`. The caller's mesh identity (the last element of
+            X-Forwarded-Client-Cert, set by the sidecar) is not among the callers the
+            routing file names for the event's source.
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         "413":
-          description: Request body larger than 10 MiB. Non-retryable.
+          description: "`PAYLOAD_TOO_LARGE`. Request body larger than 10 MiB. Non-retryable."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        "500":
+          description: "`INTERNAL_ERROR`. An unexpected failure; no detail. Safe to retry."
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         "502":
           description: >
-            At least one recipient's Valkey XADD failed. Transient, safe to
-            retry — a retry re-delivering to already-succeeded recipients is
+            `INGEST_FAILED`. At least one recipient's Valkey XADD failed. Transient, safe
+            to retry — a retry re-delivering to already-succeeded recipients is
             harmless (§9.2).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        "503":
+          description: "`SERVICE_UNAVAILABLE` (`REQUEST_TIMEOUT`). The request outlived its 30-second deadline. Safe to retry."
           content:
             application/problem+json:
               schema:

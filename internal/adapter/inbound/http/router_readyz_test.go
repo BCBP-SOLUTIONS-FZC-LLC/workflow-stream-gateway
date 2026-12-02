@@ -115,8 +115,7 @@ func TestNewRouter_Readyz_ValkeyRecoversAfterOutage_Returns200(t *testing.T) {
 
 	f.healthy.Store(false)
 	down := get()
-	assert.Equal(t, http.StatusServiceUnavailable, down.Code)
-	assert.Empty(t, down.Body.String())
+	gwBAssertProblemShape(t, down, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
 
 	f.healthy.Store(true)
 	up := get()
@@ -134,6 +133,5 @@ func TestNewRouter_Readyz_RequestContextCancelled_Returns503(t *testing.T) {
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
-	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
-	assert.Empty(t, w.Body.String())
+	gwBAssertProblemShape(t, w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
 }

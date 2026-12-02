@@ -48,7 +48,7 @@ func TestGwB_Stream_ANoTicketRequestIsAnUnauthorizedProblem(t *testing.T) {
 
 			rec := w.serve(r, httptest.NewRequest(http.MethodGet, target, nil))
 
-			p := gwBAssertProblem(t, rec, http.StatusUnauthorized, "unauthorized", "missing ticket query parameter")
+			p := gwBAssertProblem(t, rec, http.StatusUnauthorized, "UNAUTHORIZED", "missing ticket query parameter")
 			assert.Equal(t, gwBStreamPath, p.Instance)
 			assert.Equal(t, rejectedBefore, obstest.Sum(t, gwBRejectedMetric, nil), "no rejected-connection series moves")
 			assert.Empty(t, w.tickets.gets, "no ticket lookup is made without a ticket")
@@ -69,7 +69,7 @@ func TestGwB_Stream_AnUnknownTicketIsAnUnauthorizedProblemAndCountedAsRejected(t
 
 	rec := w.serve(r, httptest.NewRequest(http.MethodGet, gwBStreamPath+"?ticket=unknown-ticket", nil))
 
-	p := gwBAssertProblem(t, rec, http.StatusUnauthorized, "unauthorized", "ticket missing or expired")
+	p := gwBAssertProblem(t, rec, http.StatusUnauthorized, "UNAUTHORIZED", "ticket missing or expired")
 	assert.Equal(t, gwBStreamPath, p.Instance)
 	assert.Equal(t, []string{"unknown-ticket"}, w.tickets.gets)
 	assert.Empty(t, w.limiter.acquires, "no connection slot is taken for an invalid ticket")
@@ -97,7 +97,7 @@ func TestGwB_Stream_ATicketLookupFailureIsAnUnavailableProblemAndCountedAsReject
 
 			rec := w.serve(r, httptest.NewRequest(http.MethodGet, gwBStreamPath+"?ticket=tok", nil))
 
-			gwBAssertProblem(t, rec, http.StatusServiceUnavailable, "unavailable", "ticket store unavailable")
+			gwBAssertProblem(t, rec, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "ticket store unavailable")
 			assert.Equal(t, []string{"tok"}, w.tickets.gets)
 			assert.Empty(t, w.limiter.acquires)
 			assert.Equal(t, beforeOwn+1, obstest.Sum(t, gwBRejectedMetric, labels))
@@ -119,7 +119,7 @@ func TestGwB_Stream_AFailingConnectionStoreIsAnUnavailableProblemAndNoStreamOpen
 
 	rec := w.serve(r, httptest.NewRequest(http.MethodGet, gwBStreamPath+"?ticket=tok", nil))
 
-	gwBAssertProblem(t, rec, http.StatusServiceUnavailable, "unavailable", "connection store unavailable")
+	gwBAssertProblem(t, rec, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "connection store unavailable")
 	assert.Equal(t, []gwBAcquire{{tenant: testTenantID, user: testUserID, cap: gwBConnCap, ttl: gwBConnTTL}}, w.limiter.acquires)
 	assert.Equal(t, beforeOwn+1, obstest.Sum(t, gwBRejectedMetric, labels))
 	assert.Equal(t, beforeAll+1, obstest.Sum(t, gwBRejectedMetric, nil))
@@ -138,7 +138,7 @@ func TestGwB_Stream_AUserAtTheCapIsAConnectionCapProblemWithoutRetryAfter(t *tes
 
 	rec := w.serve(r, httptest.NewRequest(http.MethodGet, gwBStreamPath+"?ticket=tok", nil))
 
-	gwBAssertProblem(t, rec, http.StatusTooManyRequests, "connection-cap-exceeded", "concurrent connection cap exceeded")
+	gwBAssertProblem(t, rec, http.StatusTooManyRequests, "CONNECTION_CAP_EXCEEDED", "concurrent connection cap exceeded")
 	assert.Empty(t, rec.Header().Get("Retry-After"))
 	assert.Equal(t, []gwBAcquire{{tenant: testTenantID, user: testUserID, cap: gwBConnCap, ttl: gwBConnTTL}}, w.limiter.acquires)
 	assert.Equal(t, beforeOwn+1, obstest.Sum(t, gwBRejectedMetric, labels))

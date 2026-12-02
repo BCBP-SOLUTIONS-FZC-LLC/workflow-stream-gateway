@@ -6,36 +6,18 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/problem"
+
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/domain"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/observability"
 )
-
-type problemDetails struct {
-	Type      string `json:"type"`
-	Title     string `json:"title"`
-	Status    int    `json:"status"`
-	Detail    string `json:"detail"`
-	Instance  string `json:"instance"`
-	Code      string `json:"code"`
-	TraceID   string `json:"trace_id,omitempty"`
-	RequestID string `json:"request_id,omitempty"`
-}
 
 func RequireSystemCaller() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if reason := rejectionReason(c); reason != "" {
 			recordRejection(reason)
-			c.Header("Content-Type", "application/problem+json")
-			c.AbortWithStatusJSON(http.StatusUnauthorized, problemDetails{
-				Type:      "https://errors.bcbp.io/workflow-stream-gateway/unauthorized",
-				Title:     "Unauthorized",
-				Status:    http.StatusUnauthorized,
-				Detail:    "missing or invalid internal caller identity",
-				Instance:  c.Request.URL.Path,
-				Code:      "unauthorized",
-				TraceID:   c.Writer.Header().Get("X-Trace-ID"),
-				RequestID: c.Writer.Header().Get("X-Request-ID"),
-			})
+			gincommon.AbortWithProblem(c, problem.NewUnauthorizedError("missing or invalid internal caller identity"))
 			return
 		}
 		c.Next()
