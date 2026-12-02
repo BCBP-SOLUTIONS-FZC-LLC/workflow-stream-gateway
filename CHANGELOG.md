@@ -8,6 +8,47 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-12-02
+
+A MINOR release under `0.x` that carries a **breaking** change to the error body of every HTTP route: every error is the platform's shared RFC 9457 problem. Read the **Migration** bullets before deploying; the service is not yet deployed to a live environment. LLD revision 1.22.
+
+### Changed (**breaking**: every HTTP error is the shared RFC 9457 problem)
+
+- **One error format, owned by `platform-gincommon` v2.** The service no longer has an error body of its own. Every error is `application/problem+json` written by the library: `{type, title, status, detail, instance, traceId, errorCode, tenantId, timestamp, validationErrors}`. The refusals the library raises itself (a missing gateway identity, the request timeout, a recovered panic, an unrouted path, a refused method) use the same format, so the second, flat `{error, status, trace_id, request_id}` body is gone, and so is the `PlatformError` schema in the OpenAPI.
+- **Members and codes renamed.** Statuses are unchanged.
+
+  | Was | Is |
+  | --- | --- |
+  | `code` | `errorCode`, upper case |
+  | `trace_id` | `traceId` (the request's `traceparent` trace id, otherwise the request id) |
+  | `request_id` in the body | removed; the id is the `X-Request-ID` response header only |
+  | `type` `https://errors.bcbp.io/workflow-stream-gateway/<code>` | `https://errors.company.com/platform/<slug>` for library codes, `https://errors.company.com/stream-gateway/<slug>` for the gateway's own |
+  | `unauthorized`, `forbidden`, `payload-too-large` | `UNAUTHORIZED`, `FORBIDDEN`, `PAYLOAD_TOO_LARGE` |
+  | `not-found`, `method-not-allowed` | `ROUTE_NOT_FOUND`, `METHOD_NOT_ALLOWED` (written by the library; `405` keeps its `Allow` header) |
+  | `rate-limited`, `unavailable` | `RATE_LIMIT_EXCEEDED`, `SERVICE_UNAVAILABLE` |
+  | `malformed-envelope` | `VALIDATION_FAILED`, with the library's fixed detail (`The request body is not valid JSON.` or `The request could not be bound.`) |
+  | `invalid-payload`, `connection-cap-exceeded`, `ingest-failed` | `INVALID_PAYLOAD`, `CONNECTION_CAP_EXCEEDED`, `INGEST_FAILED` |
+
+- **Behaviour that changes with it.** A refusal's `detail` is fixed text: an envelope the parser refuses, a payload that breaks the recipients contract and a schema-registry frame that cannot be decoded no longer echo the parser's message, which is logged instead. A `500` carries no `detail`. A failed readiness check answers `503` with the library's `SERVICE_UNAVAILABLE` problem instead of an empty body. The detail of an unrouted or encoded-slash path is `No route matches the request path.`.
+- **Migration (callers).** The event consumer classifies forwards by status only, so its retries and dead-lettering are unchanged; its copy of this OpenAPI is refreshed in its own release. A client branches on `errorCode`, never on `detail`, and quotes `X-Request-ID` and `traceId` when reporting a failure. `make contract-breaking` reports the removal of `code` and the format change of `type`: both are intended.
+- **Specs and tests.** The OpenAPI carries `platform-gincommon`'s `ProblemDetails` and `ValidationError` schemas verbatim, every error response references them and names its codes, and each route declares the `500` the library can write. Tests fail when either schema drifts from the library or an error response uses another body. Error codes and titles are constants in one file. The handler, router, middleware, integration and Hurl tests assert the new format.
+
+### Changed (platform libraries)
+
+- **`platform-gincommon` v1.6.0 → v2.8.0.** A new major version: the module path is `github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2`. The registry adds `platform_unclassified_errors_total`, now in `docs/observability/metric-registry.md`. OpenTelemetry moves to 1.47.0 (GO-2026-6974, GO-2026-6975).
+- **`platform-events` v2.2.1 → v2.4.0**, additive.
+- **Dependencies refreshed (`go get -u ./...`):** go-redis 9.24.1, gRPC 1.85.0, testcontainers-go 0.45.0 and the indirect modules to their latest.
+
+### Changed (checks, local stack and CI layout)
+
+- **`metricslint -deny-deprecated`.** `make metrics-lint` fails on a deprecated metric name, and checks the chart's alert rules too (rendered to plain rule groups, which the linter reads).
+- **Platform guards.** `make platform-guards` (in `make check`, the pre-commit hook and the quality job) fails when production code imports a database driver, an SNS or SQS client, or the events outbox or inbox, builds an envelope, or sets up the events metrics outside `internal/observability`. The lint rules deny the same imports.
+- **The breaking-change check reports and never fails.** `make contract-breaking` and the CI step `Contract breaking-change report` in the quality job list every breaking change against `origin/main` as a warning to announce here; they fail only when oasdiff cannot compare the specs.
+- **Scripts live in `.github/scripts`**, the IAM services' layout; `scripts/` is gone, since compose mounts none of them.
+- **Valkey `9.2-alpine`** in compose and the integration tests (was `8-alpine` and `8`).
+- **A pre-push hook** runs the Trivy scan (`make docker-trivy`); `make install-hooks` installs it with the pre-commit hook. Skip once with `SKIP_TRIVY=1`.
+- **`.claude/`** carries the shared settings, an edit-time guard hook, a gofmt hook, read-only reviewer agents and a key-files map.
+
 ## [0.1.1] — 2026-11-26
 
 ### Fixed
