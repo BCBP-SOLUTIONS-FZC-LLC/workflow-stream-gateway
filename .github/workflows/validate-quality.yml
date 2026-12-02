@@ -78,10 +78,11 @@ jobs:
       - name: Arch-lint
         run: make arch-lint
 
+      # The metrics lint renders the chart's alert rules, so helm is set up first.
+      - uses: azure/setup-helm@v4
+
       - name: Observability standard lint
         run: make metrics-lint
-
-      - uses: azure/setup-helm@v4
 
       - name: Helm chart lint + kubeconform
         run: make helm-lint
