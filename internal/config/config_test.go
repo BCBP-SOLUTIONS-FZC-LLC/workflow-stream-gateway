@@ -27,6 +27,35 @@ func TestLoad_Defaults(t *testing.T) {
 	assert.Equal(t, 15*time.Second, cfg.HeartbeatInterval)
 	assert.Equal(t, "config/routing.yaml", cfg.RoutingConfigPath)
 	assert.True(t, cfg.CallerIdentityCheck, "the caller check is on unless switched off")
+	assert.Equal(t, []string{"iam-system", "llm-system"}, cfg.InternalCallerRoles)
+}
+
+func TestLoad_InternalCallerRoles(t *testing.T) {
+	valid := map[string]struct {
+		value string
+		want  []string
+	}{
+		"one role":                     {"billing-system", []string{"billing-system"}},
+		"several roles":                {"iam-system,llm-system,billing-system", []string{"iam-system", "llm-system", "billing-system"}},
+		"spaces around entries":        {"  iam-system , llm-system  ", []string{"iam-system", "llm-system"}},
+		"a repeated role is kept once": {"iam-system,iam-system", []string{"iam-system"}},
+	}
+	for name, tc := range valid {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("INTERNAL_CALLER_ROLES", tc.value)
+			cfg, err := Load()
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, cfg.InternalCallerRoles)
+		})
+	}
+	for _, value := range []string{",", "iam-system,", ",iam-system", "iam-system, ,llm-system", "   ,"} {
+		t.Run("blank entry in "+value, func(t *testing.T) {
+			t.Setenv("INTERNAL_CALLER_ROLES", value)
+			cfg, err := Load()
+			assert.Nil(t, cfg)
+			assert.EqualError(t, err, "INTERNAL_CALLER_ROLES must list roles separated by commas, none blank")
+		})
+	}
 }
 
 func TestLoad_TheCallerCheckMayBeOffOnlyWithoutAMesh(t *testing.T) {

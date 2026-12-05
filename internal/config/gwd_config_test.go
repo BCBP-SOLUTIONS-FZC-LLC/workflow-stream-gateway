@@ -12,7 +12,7 @@ import (
 
 var gwDEnvKeys = []string{
 	"APP_ENV", "BUILD_VERSION", "OTEL_SERVICE_NAME",
-	"HTTP_PORT", "METRICS_PORT", "ROUTING_CONFIG_PATH", "CALLER_IDENTITY_CHECK",
+	"HTTP_PORT", "METRICS_PORT", "ROUTING_CONFIG_PATH", "CALLER_IDENTITY_CHECK", "INTERNAL_CALLER_ROLES",
 	"VALKEY_ADDR", "VALKEY_PASSWORD", "VALKEY_DIAL_TIMEOUT", "VALKEY_READ_TIMEOUT", "VALKEY_WRITE_TIMEOUT",
 	"VALKEY_POOL_SIZE", "VALKEY_STREAM_POOL_SIZE",
 	"TICKET_TTL", "TICKET_MINT_RATE_MAX", "TICKET_MINT_RATE_WINDOW",
@@ -51,6 +51,7 @@ func gwDDefaultConfig() Config {
 		HeartbeatInterval:     15 * time.Second,
 		RoutingConfigPath:     "config/routing.yaml",
 		CallerIdentityCheck:   true,
+		InternalCallerRoles:   []string{"iam-system", "llm-system"},
 	}
 }
 
@@ -363,6 +364,7 @@ func TestGwD_Load_EachKeyEmptyWhileOthersAreSetTakesItsOwnDefault(t *testing.T) 
 		"METRICS_PORT":            func(c *Config, d Config) { c.MetricsPort = d.MetricsPort },
 		"ROUTING_CONFIG_PATH":     func(c *Config, d Config) { c.RoutingConfigPath = d.RoutingConfigPath },
 		"CALLER_IDENTITY_CHECK":   func(c *Config, d Config) { c.CallerIdentityCheck = d.CallerIdentityCheck },
+		"INTERNAL_CALLER_ROLES":   func(c *Config, d Config) { c.InternalCallerRoles = d.InternalCallerRoles },
 		"VALKEY_ADDR":             func(c *Config, d Config) { c.ValkeyAddr = d.ValkeyAddr },
 		"VALKEY_PASSWORD":         func(c *Config, d Config) { c.ValkeyPassword = d.ValkeyPassword },
 		"VALKEY_DIAL_TIMEOUT":     func(c *Config, d Config) { c.ValkeyDialTimeout = d.ValkeyDialTimeout },
@@ -443,6 +445,7 @@ func gwDNonDefaultEnv() map[string]string {
 		"METRICS_PORT":            "19090",
 		"ROUTING_CONFIG_PATH":     "/etc/gw/routes.yaml",
 		"CALLER_IDENTITY_CHECK":   "false",
+		"INTERNAL_CALLER_ROLES":   "billing-system, audit-system",
 		"VALKEY_ADDR":             "valkey.internal:6380",
 		"VALKEY_PASSWORD":         "s3cret-for-test",
 		"VALKEY_DIAL_TIMEOUT":     "3s",
@@ -483,5 +486,6 @@ func gwDNonDefaultConfig() Config {
 		HeartbeatInterval:     20 * time.Second,
 		RoutingConfigPath:     "/etc/gw/routes.yaml",
 		CallerIdentityCheck:   false,
+		InternalCallerRoles:   []string{"billing-system", "audit-system"},
 	}
 }

@@ -271,12 +271,14 @@ func (w *gwBWiring) router() *gin.Engine {
 func (w *gwBWiring) routerConfig() RouterConfig {
 	tickets := usecase.NewTicketService(w.tickets, 60*time.Second, 10, time.Minute)
 	return RouterConfig{
-		GinConfig:     gwBGinConfig,
-		AppEnv:        "test",
-		ValkeyClient:  redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"}),
-		TicketHandler: NewTicketHandler(tickets),
-		EventsHandler: NewEventsHandler(usecase.NewFanoutService(w.events, gwBRoutes(), usecase.CallerCheckOn)),
-		StreamHandler: NewStreamHandler(usecase.NewStreamService(tickets, w.stream, w.limiter, gwBConnCap, gwBConnTTL, time.Millisecond), w.stopping),
+		GinConfig:    gwBGinConfig,
+		AppEnv:       "test",
+		ValkeyClient: redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"}),
+
+		InternalCallerRoles: testInternalCallerRoles,
+		TicketHandler:       NewTicketHandler(tickets),
+		EventsHandler:       NewEventsHandler(usecase.NewFanoutService(w.events, gwBRoutes(), usecase.CallerCheckOn)),
+		StreamHandler:       NewStreamHandler(usecase.NewStreamService(tickets, w.stream, w.limiter, gwBConnCap, gwBConnTTL, time.Millisecond), w.stopping),
 	}
 }
 

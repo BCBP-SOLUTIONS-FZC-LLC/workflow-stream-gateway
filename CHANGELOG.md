@@ -8,6 +8,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 
 ## [Unreleased]
 
+### Added
+
+- `INTERNAL_CALLER_ROLES` (default `iam-system,llm-system`, set in the chart's `env`): the roles the internal events route admits in `x-tenant-roles`, separated by commas. An empty list or a blank entry fails startup. The role is no longer a constant in the code.
+
+### Changed
+
+- The LLM subsystem's consumer is admitted: its role `llm-system` was refused with `401`. Any role outside the list is still refused with `401`.
+- The LLM subsystem's consumer runs in the namespace `llm-rag`: the `llm` routing section, the network policy and the authorization policy name `llm-rag/llm-retrieval-generation` (the service account is unchanged). The old namespace was refused with `403` by the routing binding.
+
 ## [0.2.0] — 2026-12-02
 
 A MINOR release under `0.x` that carries a **breaking** change to the error body of every HTTP route: every error is the platform's shared RFC 9457 problem. Read the **Migration** bullets before deploying; the service is not yet deployed to a live environment. LLD revision 1.22.

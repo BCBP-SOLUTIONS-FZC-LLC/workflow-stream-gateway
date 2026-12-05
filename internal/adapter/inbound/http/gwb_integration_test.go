@@ -65,12 +65,14 @@ func gwBRealWiringStopping(t *testing.T, stopping context.Context) (*gin.Engine,
 	tickets := usecase.NewTicketService(valkey.NewTicketStore(client), 60*time.Second, 10, time.Minute)
 	stream := &gwBStreamStore{}
 	r := NewRouter(RouterConfig{
-		GinConfig:     gwBGinConfig,
-		AppEnv:        "test",
-		ValkeyClient:  client,
-		TicketHandler: NewTicketHandler(tickets),
-		EventsHandler: NewEventsHandler(usecase.NewFanoutService(valkey.NewEventStore(client, time.Hour, time.Hour), gwBRoutes(), usecase.CallerCheckOn)),
-		StreamHandler: NewStreamHandler(usecase.NewStreamService(tickets, stream, valkey.NewConnectionLimiter(client), gwBConnCap, gwBConnTTL, time.Millisecond), stopping),
+		GinConfig:    gwBGinConfig,
+		AppEnv:       "test",
+		ValkeyClient: client,
+
+		InternalCallerRoles: testInternalCallerRoles,
+		TicketHandler:       NewTicketHandler(tickets),
+		EventsHandler:       NewEventsHandler(usecase.NewFanoutService(valkey.NewEventStore(client, time.Hour, time.Hour), gwBRoutes(), usecase.CallerCheckOn)),
+		StreamHandler:       NewStreamHandler(usecase.NewStreamService(tickets, stream, valkey.NewConnectionLimiter(client), gwBConnCap, gwBConnTTL, time.Millisecond), stopping),
 	})
 	return r, client, stream
 }

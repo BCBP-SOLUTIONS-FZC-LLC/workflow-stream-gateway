@@ -89,6 +89,7 @@ make dev       # reads .env
 | `CONNECTION_CAP_PER_USER` | `5` | Concurrent streams per tenant and user |
 | `HEARTBEAT_INTERVAL` | `15s` | |
 | `ROUTING_CONFIG_PATH` | `config/routing.yaml` | The routing file; the chart mounts it from its `routing` values |
+| `INTERNAL_CALLER_ROLES` | `iam-system,llm-system` | The roles the internal events route admits in `x-tenant-roles`, separated by commas; an empty list or a blank entry fails startup |
 | `CALLER_IDENTITY_CHECK` | `true` | Each routing section accepts only its own callers, read from the mesh's `X-Forwarded-Client-Cert`; `false` only with `APP_ENV` `local`, `dev` or `test` (docker compose and the smoke test) |
 
 A malformed number or duration fails startup rather than falling back to the default.
@@ -128,7 +129,7 @@ Dependency direction is `domain ← usecase ← adapter`, enforced by `.go-arch-
 | --- | --- | --- |
 | `POST /api/v1/stream/tickets` | Browser through the gateway | Gateway identity headers required |
 | `GET /api/v1/stream` | Browser `EventSource` | Authenticated by the ticket in the query; resumes from `Last-Event-ID` |
-| `POST /api/v1/internal/events` | The Workflow-Events Consumer and the LLM subsystem's consumer | System caller identity (`x-user-id` and `x-tenant-roles: iam-system`), else `401`; a pair of source and type the routing file does not list is acknowledged with 200 |
+| `POST /api/v1/internal/events` | The Workflow-Events Consumer and the LLM subsystem's consumer | System caller identity (`x-user-id` and an `x-tenant-roles` that holds a role of `INTERNAL_CALLER_ROLES`), else `401`; a pair of source and type the routing file does not list is acknowledged with 200 |
 
 Tests fail when the OpenAPI and the router list different operations, or the AsyncAPI channels and the routing file's sections list different event types.
 
@@ -164,7 +165,7 @@ Every series carries `domain` (`workflow`), `service` (`workflow-stream-gateway`
 ## Security
 
 - The ticket is the only source of connection identity on the stream route; a client-supplied identity is never read.
-- The internal endpoint admits only the system caller identity (`x-tenant-roles` holds `iam-system`, `x-user-id` is set) and caps request bodies at 10 MiB. The headers are not a credential: mesh mutual TLS names the caller, and an Istio `AuthorizationPolicy` admits only the event consumer on `/api/v1/internal/events`. With the policy off, the header check is the only gate besides the NetworkPolicy. The router matches the raw path and answers `404 ROUTE_NOT_FOUND` for an encoded slash, so `/api/v1/internal%2Fevents` reaches no handler. A refused caller is counted in `workflow_stream_gateway_internal_auth_rejected_total{reason}`.
+- The internal endpoint admits only the system caller identity (`x-tenant-roles` holds a role of `INTERNAL_CALLER_ROLES`, `iam-system` and `llm-system` by default, and `x-user-id` is set) and caps request bodies at 10 MiB. The headers are not a credential: mesh mutual TLS names the caller, and an Istio `AuthorizationPolicy` admits only the event consumer on `/api/v1/internal/events`. With the policy off, the header check is the only gate besides the NetworkPolicy. The router matches the raw path and answers `404 ROUTE_NOT_FOUND` for an encoded slash, so `/api/v1/internal%2Fevents` reaches no handler. A refused caller is counted in `workflow_stream_gateway_internal_auth_rejected_total{reason}`.
 - Per-user connection and mint-rate caps live in Valkey; the connection counter cannot go negative, both counters always carry an expiry, and a refused connect leaves the count unchanged.
 - Container: distroless, non-root, read-only root filesystem, all capabilities dropped.
 

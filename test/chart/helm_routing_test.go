@@ -99,6 +99,7 @@ func TestHelmRouting_TheFileIsMountedReadOnlyAndAChangeRollsThePods(t *testing.T
 			env[e.Name] = e.Value
 		}
 		assert.Equal(t, "/etc/workflow-stream-gateway/routing.yaml", env["ROUTING_CONFIG_PATH"])
+		assert.Equal(t, "iam-system,llm-system", env["INTERNAL_CALLER_ROLES"])
 		require.Len(t, c.VolumeMounts, 1)
 		assert.Equal(t, "routing", c.VolumeMounts[0].Name)
 		assert.Equal(t, "/etc/workflow-stream-gateway", c.VolumeMounts[0].MountPath)
