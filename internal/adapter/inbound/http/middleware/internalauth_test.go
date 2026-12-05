@@ -12,16 +12,51 @@ import (
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/problem"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/domain"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/observability/obstest"
 )
 
+var testCallerRoles = []string{"iam-system", "llm-system"}
+
 func newTestEngine() *gin.Engine {
+	return newTestEngineWithRoles(testCallerRoles)
+}
+
+func newTestEngineWithRoles(roles []string) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.Use(RequireSystemCaller())
+	r.Use(RequireSystemCaller(roles))
 	r.POST("/internal/events", func(c *gin.Context) { c.Status(http.StatusOK) })
 	return r
+}
+
+func TestRequireSystemCaller_AdmitsExactlyTheConfiguredRoles(t *testing.T) {
+	tests := map[string]struct {
+		roles      []string
+		header     string
+		wantStatus int
+	}{
+		"first configured role passes":         {testCallerRoles, "iam-system", http.StatusOK},
+		"second configured role passes":        {testCallerRoles, "llm-system", http.StatusOK},
+		"second role among others passes":      {testCallerRoles, "tenant_admin, llm-system ,x", http.StatusOK},
+		"a role outside the list is refused":   {testCallerRoles, "billing-system", http.StatusUnauthorized},
+		"a role removed from the list is gone": {[]string{"iam-system"}, "llm-system", http.StatusUnauthorized},
+		"a single custom role passes":          {[]string{"billing-system"}, "billing-system", http.StatusOK},
+		"the former role is not built in":      {[]string{"billing-system"}, "iam-system", http.StatusUnauthorized},
+		"an empty list admits nobody":          {nil, "iam-system", http.StatusUnauthorized},
+		"role match stays exact across a list": {testCallerRoles, "llm-system-x,not-llm-system", http.StatusUnauthorized},
+		"role match stays case sensitive":      {testCallerRoles, "LLM-System", http.StatusUnauthorized},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/internal/events", nil)
+			req.Header.Set("x-user-id", "u")
+			req.Header.Set("x-tenant-roles", tt.header)
+			rec := httptest.NewRecorder()
+			newTestEngineWithRoles(tt.roles).ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.wantStatus, rec.Code)
+		})
+	}
 }
 
 func TestRequireSystemCaller(t *testing.T) {
@@ -113,8 +148,4 @@ func TestRequireSystemCaller_CountsRejectionsByReason(t *testing.T) {
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Equal(t, before, both())
 	})
-}
-
-func TestSystemCallerIdentity_IsOneConstant(t *testing.T) {
-	assert.Equal(t, "iam-system", domain.SystemCaller)
 }

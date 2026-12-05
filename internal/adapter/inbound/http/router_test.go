@@ -34,15 +34,19 @@ func unreachableValkeyClient() *redis.Client {
 	return redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"})
 }
 
+var testInternalCallerRoles = []string{"iam-system", "llm-system"}
+
 func testRouterConfig() RouterConfig {
 	tickets := usecase.NewTicketService(nil, time.Minute, 10, time.Minute)
 	return RouterConfig{
-		GinConfig:     testGinConfig,
-		AppEnv:        "test",
-		ValkeyClient:  unreachableValkeyClient(),
-		TicketHandler: NewTicketHandler(tickets),
-		EventsHandler: NewEventsHandler(usecase.NewFanoutService(nil, loadShippedRoutes(), usecase.CallerCheckOn)),
-		StreamHandler: NewStreamHandler(usecase.NewStreamService(tickets, nil, nil, 5, time.Minute, 15*time.Second), context.Background()),
+		GinConfig:    testGinConfig,
+		AppEnv:       "test",
+		ValkeyClient: unreachableValkeyClient(),
+
+		InternalCallerRoles: testInternalCallerRoles,
+		TicketHandler:       NewTicketHandler(tickets),
+		EventsHandler:       NewEventsHandler(usecase.NewFanoutService(nil, loadShippedRoutes(), usecase.CallerCheckOn)),
+		StreamHandler:       NewStreamHandler(usecase.NewStreamService(tickets, nil, nil, 5, time.Minute, 15*time.Second), context.Background()),
 	}
 }
 
@@ -87,19 +91,36 @@ func TestNewRouter_InternalEvents_RequiresSystemCaller(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "missing or invalid internal caller identity")
 }
 
-func TestNewRouter_InternalEvents_SystemCallerReachesHandler(t *testing.T) {
+func TestNewRouter_InternalEvents_ConfiguredCallerRolesReachHandler(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	r := NewRouter(testRouterConfig())
+	for _, role := range testInternalCallerRoles {
+		t.Run(role, func(t *testing.T) {
+			r := NewRouter(testRouterConfig())
+
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/internal/events", nil)
+			req.Header.Set("x-user-id", role)
+			req.Header.Set("x-tenant-roles", role)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+
+			assert.Equal(t, http.StatusBadRequest, w.Code, "an empty body passes the identity check and fails as a malformed envelope")
+		})
+	}
+}
+
+func TestNewRouter_InternalEvents_RoleOutsideTheConfiguredListIsRefused(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cfg := testRouterConfig()
+	cfg.InternalCallerRoles = []string{"iam-system"}
+	r := NewRouter(cfg)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/internal/events", nil)
-	req.Header.Set("x-user-id", "iam-system")
-	req.Header.Set("x-tenant-roles", "iam-system")
+	req.Header.Set("x-user-id", "llm-system")
+	req.Header.Set("x-tenant-roles", "llm-system")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
-	// The request reaches EventsHandler.Ingest, which rejects the empty body
-	// as a malformed envelope: proof it passed the identity check.
-	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Equal(t, http.StatusUnauthorized, w.Code)
 }
 
 func TestNewRouter_Stream_RegisteredOutsideAuthGroups(t *testing.T) {

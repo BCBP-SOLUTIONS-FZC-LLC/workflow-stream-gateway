@@ -34,11 +34,13 @@ func newRouter(stopping context.Context, cfg *config.Config, ginCfg gincommon.Co
 	streamHandler := sgHTTP.NewStreamHandler(streamService, stopping)
 
 	return sgHTTP.NewRouter(sgHTTP.RouterConfig{ //nolint:contextcheck // handlers take each request's own context; stopping only ends open streams
-		GinConfig:     ginCfg,
-		AppEnv:        cfg.AppEnv,
-		ValkeyClient:  client,
-		TicketHandler: ticketHandler,
-		EventsHandler: eventsHandler,
-		StreamHandler: streamHandler,
+		GinConfig:    ginCfg,
+		AppEnv:       cfg.AppEnv,
+		ValkeyClient: client,
+
+		InternalCallerRoles: cfg.InternalCallerRoles,
+		TicketHandler:       ticketHandler,
+		EventsHandler:       eventsHandler,
+		StreamHandler:       streamHandler,
 	})
 }

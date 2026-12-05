@@ -138,7 +138,7 @@ func defaultInternalRules() []wantRule {
 	return []wantRule{
 		{"events", []string{
 			principal("workflow-app", "workflow-events-consumer"),
-			principal("llm", "llm-retrieval-generation"),
+			principal("llm-rag", "llm-retrieval-generation"),
 		}, []string{"/api/v1/internal/events"}},
 	}
 }

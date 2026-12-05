@@ -60,13 +60,14 @@ components:
       in: header
       name: x-tenant-roles
       description: >
-        The reserved system role `iam-system`, sent with an `x-user-id`, for the
-        /internal route group, the way the IAM services call each other. Not
+        One of the configured caller roles (`iam-system` and `llm-system` by
+        default), sent with an `x-user-id`, for the /internal route group, the
+        way the IAM services call each other. Not
         exposed through the Envoy public gateway; carries no gateway identity
         headers. Mutual TLS in the mesh names the caller, and the authorization
         policy admits the route `POST /api/v1/internal/events` (an exact path) for
-        its caller only, the shared events consumer; a Kubernetes NetworkPolicy
-        admits the same caller as a pod. The headers are not a credential. Tenant context for this route comes from
+        its callers only, the shared events consumer and the LLM subsystem's
+        consumer; a Kubernetes NetworkPolicy admits the same callers as pods. The headers are not a credential. Tenant context for this route comes from
         the envelope's own tenant_id, not from x-tenant-id.
 
   parameters:

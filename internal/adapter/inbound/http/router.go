@@ -21,6 +21,8 @@ type RouterConfig struct {
 
 	ValkeyClient *redis.Client
 
+	InternalCallerRoles []string
+
 	TicketHandler *TicketHandler
 	EventsHandler *EventsHandler
 	StreamHandler *StreamHandler
@@ -53,7 +55,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 	internalGroup := r.Group("/api/v1/internal")
 	internalGroup.Use(gincommon.TimeoutMiddleware(shortRequestTimeout))
 	internalGroup.Use(middleware.LimitRequestBody())
-	internalGroup.Use(middleware.RequireSystemCaller())
+	internalGroup.Use(middleware.RequireSystemCaller(cfg.InternalCallerRoles))
 	internalGroup.POST("/events", cfg.EventsHandler.Ingest)
 
 	r.GET("/api/v1/stream", cfg.StreamHandler.Stream)

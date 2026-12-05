@@ -37,7 +37,7 @@ func TestHelmNetworkPolicy_AdmitsTheLLMConsumerOnTheAPIPortOnly(t *testing.T) {
 		}
 		for _, rule := range doc.Spec.Ingress {
 			for _, from := range rule.From {
-				if from.NamespaceSelector == nil || from.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != "llm" {
+				if from.NamespaceSelector == nil || from.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != "llm-rag" {
 					continue
 				}
 				found++

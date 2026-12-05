@@ -42,6 +42,8 @@ type Config struct {
 	RoutingConfigPath string
 
 	CallerIdentityCheck bool
+
+	InternalCallerRoles []string
 }
 
 func Load() (*Config, error) {
@@ -69,6 +71,12 @@ func Load() (*Config, error) {
 		return v
 	}
 
+	envRoles := func(key string, fallback []string) []string {
+		v, err := getEnvRoles(key, fallback)
+		record(err)
+		return v
+	}
+
 	cfg := &Config{
 		AppEnv:          getEnvOrDefault("APP_ENV", "dev"),
 		BuildVersion:    getEnvOrDefault("BUILD_VERSION", "dev"),
@@ -80,6 +88,8 @@ func Load() (*Config, error) {
 		RoutingConfigPath: getEnvOrDefault("ROUTING_CONFIG_PATH", "config/routing.yaml"),
 
 		CallerIdentityCheck: envBool("CALLER_IDENTITY_CHECK", true),
+
+		InternalCallerRoles: envRoles("INTERNAL_CALLER_ROLES", []string{"iam-system", "llm-system"}),
 
 		ValkeyAddr:         getEnvOrDefault("VALKEY_ADDR", "localhost:6379"),
 		ValkeyPassword:     getEnvOrDefault("VALKEY_PASSWORD", ""),
@@ -177,6 +187,24 @@ func getEnvOrDefault(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func getEnvRoles(key string, fallback []string) ([]string, error) {
+	v := os.Getenv(key)
+	if v == "" {
+		return fallback, nil
+	}
+	var roles []string
+	for _, entry := range strings.Split(v, ",") {
+		role := strings.TrimSpace(entry)
+		if role == "" {
+			return nil, fmt.Errorf("%s must list roles separated by commas, none blank", key)
+		}
+		if !slices.Contains(roles, role) {
+			roles = append(roles, role)
+		}
+	}
+	return roles, nil
 }
 
 func getEnvInt(key string, fallback int) (int, error) {
