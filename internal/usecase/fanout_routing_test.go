@@ -197,3 +197,36 @@ func TestFanoutService_Ingest_WithTheCallerCheckOffAnyCallerIsAdmitted(t *testin
 	require.NoError(t, err)
 	assert.Len(t, store.appended, 1)
 }
+
+func TestFanoutService_Ingest_ARecipientFieldAddressesTheOneUserItNames(t *testing.T) {
+	no := false
+	table, err := domain.NewRoutingTable(domain.RoutingFile{Version: 1, Services: map[string]domain.ServiceRoutes{
+		"notification": {Source: "notification-svc", Callers: []string{workflowCaller}, TenantAdmins: &no, RecipientField: "user_id", Events: []string{"NotificationCreated"}},
+	}})
+	require.NoError(t, err)
+	svc := NewFanoutService(&fakeEventStore{}, table, CallerCheckOff)
+	in := IngestInput{Source: "notification-svc", EventType: "NotificationCreated", TenantID: "00000000-0000-4000-8000-0000000000a1"}
+
+	store := &fakeEventStore{}
+	svc = NewFanoutService(store, table, CallerCheckOff)
+	in.Payload = []byte(`{"user_id":"00000000-0000-4000-8000-0000000000a2","title":"t"}`)
+	name, err := svc.Ingest(context.Background(), in)
+	require.NoError(t, err)
+	assert.Equal(t, "notification.NotificationCreated", name)
+	require.Len(t, store.appended, 1)
+	assert.Empty(t, store.broadcast, "never to tenant administrators")
+
+	for _, bad := range []string{`{}`, `{"user_id":"not-a-uuid"}`, `{"user_id":null}`, `{"recipients":[]}`} {
+		in.Payload = []byte(bad)
+		_, err = svc.Ingest(context.Background(), in)
+		assert.ErrorIs(t, err, ErrInvalidPayload, bad)
+	}
+}
+
+func TestNewRoutingTable_RecipientFieldMustBeSnakeCase(t *testing.T) {
+	no := false
+	_, err := domain.NewRoutingTable(domain.RoutingFile{Version: 1, Services: map[string]domain.ServiceRoutes{
+		"n": {Source: "s", Callers: []string{workflowCaller}, TenantAdmins: &no, RecipientField: "User-Id", Events: []string{"E"}},
+	}})
+	assert.ErrorContains(t, err, "recipient_field")
+}

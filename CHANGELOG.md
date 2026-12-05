@@ -8,6 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 
 ## [Unreleased]
 
+### Added
+
+- **Notification events reach the browser** (Notification hand-off C-WF-2). A routing section for `notification-svc` carries `NotificationCreated` and `NotificationRead` as `notification.NotificationCreated` and `notification.NotificationRead`. A section may name a `recipient_field`, the payload field holding the one user the event is for (`user_id` here), where the other sections read the `recipients` list. Notification events never reach tenant administrators.
+
 ## [0.2.0] — 2026-12-02
 
 A MINOR release under `0.x` that carries a **breaking** change to the error body of every HTTP route: every error is the platform's shared RFC 9457 problem. Read the **Migration** bullets before deploying; the service is not yet deployed to a live environment. LLD revision 1.22.

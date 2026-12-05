@@ -116,3 +116,31 @@ func TestLoad_RefusesAFileTheRoutingRulesReject(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "version must be 1")
 }
+
+func TestLoad_TheShippedFileRoutesNotificationEventsToTheOneUserTheyNameAndNoAdmins(t *testing.T) {
+	table, err := Load(defaultFile)
+	require.NoError(t, err)
+
+	assert.ElementsMatch(t, []string{"NotificationCreated", "NotificationRead"}, table.EventTypes("notification"))
+	route, ok := table.Lookup("notification-svc", "NotificationCreated")
+	require.True(t, ok)
+	assert.Equal(t, "notification.NotificationCreated", route.StreamEventType())
+	assert.Equal(t, "user_id", route.RecipientField)
+	assert.False(t, route.TenantAdmins)
+	assert.True(t, route.Admits("workflow-app/workflow-events-consumer"))
+	assert.False(t, route.Admits("llm/llm-retrieval-generation"))
+}
+
+func TestLoad_ReadsARecipientFieldAndRefusesABadOne(t *testing.T) {
+	with := func(field string) string {
+		return "version: 1\nservices:\n  n:\n    source: s\n    callers: [ns/sa]\n    tenant_admins: false\n    recipient_field: " + field + "\n    events: [T]\n"
+	}
+	table, err := Load(writeFile(t, with("user_id")))
+	require.NoError(t, err)
+	route, _ := table.Lookup("s", "T")
+	assert.Equal(t, "user_id", route.RecipientField)
+
+	_, err = Load(writeFile(t, with("User-Id")))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "recipient_field")
+}

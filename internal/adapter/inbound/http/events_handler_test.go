@@ -286,3 +286,41 @@ func TestCallerFromClientCert(t *testing.T) {
 		})
 	}
 }
+
+func notificationEnvelope(eventType, data string) string {
+	return `{"id":"018f2c3e-6b1a-7c40-9e2f-000000000009","type":"` + eventType + `","source":"notification-svc",` +
+		`"tenant_id":"00000000-0000-4000-8000-0000000000a1","time":"2026-12-05T10:00:00Z","data":` + data + `}`
+}
+
+func TestEventsHandler_Ingest_NotificationEventGoesToTheOneUserAndNoAdmins(t *testing.T) {
+	for _, eventType := range []string{"NotificationCreated", "NotificationRead"} {
+		store := &fakeEventStore{}
+		r, _ := newEventsTestRouter(t, store)
+
+		rec := postEvent(r, notificationEnvelope(eventType, `{"user_id":"00000000-0000-4000-8000-0000000000a2"}`))
+
+		assert.Equal(t, http.StatusOK, rec.Code, eventType)
+		assert.Equal(t, 1, store.appendCalls, eventType)
+		assert.Equal(t, 0, store.broadcastCalls, eventType)
+	}
+}
+
+func TestEventsHandler_Ingest_NotificationEventWithoutAUserIsRefusedAsMalformed(t *testing.T) {
+	store := &fakeEventStore{}
+	r, _ := newEventsTestRouter(t, store)
+
+	rec := postEvent(r, notificationEnvelope("NotificationCreated", `{"recipients":[{"kind":"user","id":"00000000-0000-4000-8000-0000000000a2"}]}`))
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Equal(t, 0, store.appendCalls)
+}
+
+func TestEventsHandler_Ingest_NotificationDeliveryFailedIsIgnored(t *testing.T) {
+	store := &fakeEventStore{}
+	r, _ := newEventsTestRouter(t, store)
+
+	rec := postEvent(r, notificationEnvelope("NotificationDeliveryFailed", `{"user_id":"00000000-0000-4000-8000-0000000000a2"}`))
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, 0, store.appendCalls)
+}

@@ -27,13 +27,16 @@ type target struct {
 	departments []string
 }
 
-func resolveTarget(payload []byte) (target, error) {
+func resolveTarget(payload []byte, recipientField string) (target, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(payload, &fields); err != nil {
 		return target{}, fmt.Errorf("%w: %v", ErrInvalidPayload, err)
 	}
 	if fields == nil {
 		return target{}, fmt.Errorf("%w: the payload must be a JSON object", ErrInvalidPayload)
+	}
+	if recipientField != "" {
+		return resolveSingleUser(fields, recipientField)
 	}
 	raw := fields["recipients"]
 	if len(raw) == 0 || string(raw) == "null" {
@@ -63,6 +66,14 @@ func resolveTarget(payload []byte) (target, error) {
 		}
 	}
 	return t, nil
+}
+
+func resolveSingleUser(fields map[string]json.RawMessage, field string) (target, error) {
+	var id string
+	if err := json.Unmarshal(fields[field], &id); err != nil || !domain.IsCanonicalID(id) {
+		return target{}, fmt.Errorf("%w: %s must be a UUID in lower-case canonical form", ErrInvalidPayload, field)
+	}
+	return target{users: []string{id}}, nil
 }
 
 type EventStreamStore interface {
@@ -102,7 +113,7 @@ func (s *FanoutService) Ingest(ctx context.Context, in IngestInput) (string, err
 	if !domain.IsCanonicalID(in.TenantID) {
 		return name, fmt.Errorf("%w: tenant_id must be a lower-case UUID", ErrInvalidPayload)
 	}
-	t, err := resolveTarget(in.Payload)
+	t, err := resolveTarget(in.Payload, route.RecipientField)
 	if err != nil {
 		return name, err
 	}

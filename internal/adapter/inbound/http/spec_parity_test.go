@@ -83,7 +83,7 @@ func TestAsyncAPIChannelsMatchTheShippedRoutes(t *testing.T) {
 	doc := loadAsyncAPI(t)
 	routes := shippedRoutes(t)
 
-	for channel, service := range map[string]string{"wf/workflow/dash": "workflow", "llm/generation": "llm"} {
+	for channel, service := range map[string]string{"wf/workflow/dash": "workflow", "llm/generation": "llm", "notification/workflow": "notification"} {
 		var documented []string
 		for name := range doc.Channels[channel].Messages {
 			documented = append(documented, name)
@@ -95,7 +95,7 @@ func TestAsyncAPIChannelsMatchTheShippedRoutes(t *testing.T) {
 	}
 
 	var all []string
-	for _, service := range []string{"workflow", "llm"} {
+	for _, service := range []string{"workflow", "llm", "notification"} {
 		all = append(all, routes.EventTypes(service)...)
 	}
 	sort.Strings(all)
@@ -110,9 +110,15 @@ func TestAsyncAPIChannelsMatchTheShippedRoutes(t *testing.T) {
 func TestAsyncAPIEveryMessageCarriesTheRecipientList(t *testing.T) {
 	doc := loadAsyncAPI(t)
 
+	userAddressed := map[string]bool{"NotificationCreated": true, "NotificationRead": true}
 	for key, m := range doc.Components.Messages {
-		assert.Equal(t, "#/components/schemas/RoutedPayload", m.Payload.Ref, key)
+		want := "#/components/schemas/RoutedPayload"
+		if userAddressed[key] {
+			want = "#/components/schemas/UserAddressedPayload"
+		}
+		assert.Equal(t, want, m.Payload.Ref, key)
 	}
+	assert.Contains(t, doc.Components.Schemas["UserAddressedPayload"].Required, "user_id")
 	assert.Contains(t, doc.Components.Schemas["RoutedPayload"].Required, "recipients")
 	assert.ElementsMatch(t, []string{"kind", "id"}, doc.Components.Schemas["Recipient"].Required)
 }

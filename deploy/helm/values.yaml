@@ -267,6 +267,14 @@ routing:
         - WorkflowInstanceDegraded
         - WorkflowInstanceFailed
         - WorkflowInstanceFinished
+    notification:
+      source: notification-svc
+      callers: [workflow-app/workflow-events-consumer]
+      tenant_admins: false
+      recipient_field: user_id
+      events:
+        - NotificationCreated
+        - NotificationRead
     llm:
       source: llm-retrieval-generation
       callers: [llm/llm-retrieval-generation]
