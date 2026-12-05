@@ -58,7 +58,7 @@ func FuzzResolveTarget_AcceptsOnlyCanonicalRecipients(f *testing.F) {
 		f.Add([]byte(seed))
 	}
 	f.Fuzz(func(t *testing.T, payload []byte) {
-		got, err := resolveTarget(payload)
+		got, err := resolveTarget(payload, "")
 		if err != nil {
 			if !errors.Is(err, ErrInvalidPayload) {
 				t.Fatalf("error %v for %q is not an invalid payload", err, payload)

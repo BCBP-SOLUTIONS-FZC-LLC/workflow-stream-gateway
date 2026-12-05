@@ -10,7 +10,7 @@
 | Service | Workflow Stream Gateway (`workflow-stream-gateway`) |
 | Supersedes | `dashboard_stream_gateway.md` (proposal, rev 1.2) — see that document's own superseded banner |
 | Subsystem | Workflow Engine — real-time dashboard push |
-| Version | 1.23 |
+| Version | 1.24 |
 | Date | 2026-12-05 |
 | Status | Approved |
 | Audience | Workflow Engine team, platform/infra |
@@ -44,6 +44,7 @@
 | 1.21 | 2026-11-26 | **Schema-registry payloads are decoded on ingest** (§3.2). An envelope with a `dataschema` carries `data` as a base64 Glue frame, as Execution Service publishes every event; the service removes the 18-byte header, stores the envelope with plain JSON `data` and no `dataschema`, and refuses a frame it cannot decode with `400`. Every Execution event used to be refused with `400` and dead-lettered, so no task or instance event reached a dashboard. |
 | 1.22 | 2026-12-02 | **Every error is the platform's shared RFC 9457 problem** (§3.2, §5.4, §10.4, §11, §13). The body is `{type, title, status, detail, instance, traceId, errorCode, tenantId?, timestamp, validationErrors?}`; the service's own body with `code`, `trace_id` and `request_id`, and the library's older flat envelope, are gone. Codes are upper case: library codes use the platform types, and `INVALID_PAYLOAD`, `CONNECTION_CAP_EXCEEDED` and `INGEST_FAILED` are Stream Gateway types. Statuses are unchanged. An ingest body that cannot be bound as an envelope is `400 VALIDATION_FAILED` with a fixed detail; no refusal repeats a parser's message. A failed readiness check answers the library's `503` problem. The metric linter now also fails on a deprecated metric name and checks the chart's alert rules; the breaking-change check of the OpenAPI reports and no longer fails the build; source scans keep the service off any database and its events on `platform-events`. |
 | 1.23 | 2026-12-05 | **The internal route's caller roles are configured, and the LLM subsystem's consumer is admitted** (§3.2, §6, §12). `/api/v1/internal/events` admits a request whose `x-tenant-roles` holds any role of the configured list, `iam-system` and `llm-system` by default; another role is refused with `401`. The LLM subsystem's consumer is bound to the namespace `llm-rag` in the routing file, the network policy and the authorization policy. |
+| 1.24 | 2026-12-05 | **Notification events reach the browser** (§6; Notification hand-off C-WF-2). A routing section may set `recipient_field`, naming the payload field of the one user an event is for, and the `notification` section (source `notification-svc`, fed by the Workflow-Events Consumer's `notification-workflow-q`) carries `NotificationCreated` and `NotificationRead` to that user alone, never to tenant administrators. |
 
 ---
 
@@ -321,6 +322,7 @@ Every routed event is written to up to three tiers of Valkey Stream (§4) — de
 
 - A `user` entry writes the event to that user's stream in the envelope's tenant (§6.1); a `department` entry to that department's stream (§6.3).
 - The list is required; an empty list names no one. `kind` is `user` or `department`, and `id` is a lower-case UUID, the form of every IAM user and department ID and of the ticket's identity, so it can only name a stream a ticket reads; any other entry refuses the event (§3.2). A repeated entry is written once.
+- A section may instead set `recipient_field`, the payload field holding the one user the event is for (the notification section uses `user_id`); the gateway then reads that field alone, which must be a lower-case UUID, and ignores `recipients`. This is how Notification's `NotificationCreated` and `NotificationRead` reach only the addressed user.
 - The gateway reads no other payload field, so a new event type needs no gateway change beyond its entry in the routing file.
 
 **Routing file.** Routing is data. A YAML file lists, per publishing service, its envelope `source`, the mesh identities (`<namespace>/<service account>`) allowed to post its events (§3.2), whether its events reach the tenant's administrators, and its event types:
@@ -338,10 +340,16 @@ services:
     callers: [llm-rag/llm-retrieval-generation]
     tenant_admins: false
     events: [GenerationStarted, GenerationProgressed, OutlineReady]
+  notification:
+    source: notification-svc
+    callers: [workflow-app/workflow-events-consumer]
+    tenant_admins: false
+    recipient_field: user_id
+    events: [NotificationCreated, NotificationRead]
 ```
 
 - An event is looked up by the envelope's `source` and `type`; two services may use the same type name. A pair the file does not list is acknowledged and ignored (§3.2).
-- The file is read once at start-up. A file with an unknown key, more than one document, a version other than 1, no services, a service name that is not a lowercase letter followed by lowercase letters, digits and dashes, a service with no source, no callers, no `tenant_admins` or no events, a caller that is not `<namespace>/<service account>` or that is listed twice, a source shared by two services, or an event type that is not a letter followed by letters, digits, dots, dashes and underscores, or that is listed twice, fails start-up.
+- The file is read once at start-up. A file with an unknown key, more than one document, a version other than 1, no services, a service name that is not a lowercase letter followed by lowercase letters, digits and dashes, a service with no source, a `recipient_field` that is not lower-case snake_case, no callers, no `tenant_admins` or no events, a caller that is not `<namespace>/<service account>` or that is listed twice, a source shared by two services, or an event type that is not a letter followed by letters, digits, dots, dashes and underscores, or that is listed twice, fails start-up.
 - A change reaches the pods by a rollout, which the chart triggers when the file changes; the service never re-reads the file while running.
 
 ### 6.1 Personal tier

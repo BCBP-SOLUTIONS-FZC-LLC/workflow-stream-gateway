@@ -20,6 +20,8 @@ type ServiceRoutes struct {
 	Callers      []string `yaml:"callers"`
 	TenantAdmins *bool    `yaml:"tenant_admins"`
 	Events       []string `yaml:"events"`
+	// RecipientField names a payload field holding the one user the event is for. Unset, the payload's `recipients` list names the readers.
+	RecipientField string `yaml:"recipient_field"`
 }
 
 type Route struct {
@@ -27,6 +29,8 @@ type Route struct {
 	EventType    string
 	TenantAdmins bool
 	Callers      []string
+	// RecipientField: see ServiceRoutes.
+	RecipientField string
 }
 
 func (r Route) Admits(caller string) bool {
@@ -79,6 +83,8 @@ type RoutingTable struct {
 
 var serviceNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
+var recipientFieldPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
 var eventTypePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]*$`)
 
 func NewRoutingTable(f RoutingFile) (*RoutingTable, error) {
@@ -105,10 +111,11 @@ func NewRoutingTable(f RoutingFile) (*RoutingTable, error) {
 				return nil, fmt.Errorf("service %q: event type %q is listed twice", name, eventType)
 			}
 			t.routes[routeKey{svc.Source, eventType}] = Route{
-				Service:      name,
-				EventType:    eventType,
-				TenantAdmins: *svc.TenantAdmins,
-				Callers:      append([]string(nil), svc.Callers...),
+				Service:        name,
+				EventType:      eventType,
+				TenantAdmins:   *svc.TenantAdmins,
+				Callers:        append([]string(nil), svc.Callers...),
+				RecipientField: svc.RecipientField,
 			}
 			t.services[name] = append(t.services[name], eventType)
 		}
@@ -132,6 +139,9 @@ func checkService(name string, svc ServiceRoutes, sources map[string]string) err
 	}
 	if svc.TenantAdmins == nil {
 		return fmt.Errorf("service %q: tenant_admins is required", name)
+	}
+	if svc.RecipientField != "" && !recipientFieldPattern.MatchString(svc.RecipientField) {
+		return fmt.Errorf("service %q: recipient_field %q must be a lower-case snake_case field name", name, svc.RecipientField)
 	}
 	if len(svc.Events) == 0 {
 		return fmt.Errorf("service %q: at least one event is required", name)

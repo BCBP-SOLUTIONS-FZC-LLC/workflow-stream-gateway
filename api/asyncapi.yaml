@@ -5,15 +5,17 @@ info:
   description: >
     Inbound only. Each publishing service's event consumer forwards its events,
     unchanged, to POST /api/v1/internal/events: the shared Workflow-Events Consumer
-    for the Workflow Execution Service, and the LLM subsystem's own consumer for
-    its generation events. Which events are rendered comes from the routing file
+    for the Workflow Execution Service and for Notification's events, and the LLM
+    subsystem's own consumer for its generation events. Which events are rendered comes from the routing file
     (config/routing.yaml), keyed by the envelope source, then the event type; the
     channels below are its sections. Each section names the mesh identities allowed
     to post its events; another caller is refused with 403. A pair of source and
     type the routing file does not list is acknowledged with 200 and ignored. Every routed payload names
     its readers in `recipients`, a list of {kind, id}: a `user` entry reaches that
     user's streams in the envelope's tenant, a `department` entry reaches the
-    streams whose ticket carries that department. A service whose section sets
+    streams whose ticket carries that department. A section that sets
+    recipient_field (the notification section, `user_id`) names its one user in that
+    payload field instead. A service whose section sets
     tenant_admins also reaches the tenant's administrators (the workflow section
     does, the llm section does not). Payload schemas are owned and registered by
     the producing service; only the fields this service reads are stated here.
@@ -66,6 +68,21 @@ channels:
       GenerationGapReported: { $ref: '#/components/messages/GenerationGapReported' }
       ArtefactRegenerated: { $ref: '#/components/messages/ArtefactRegenerated' }
       ExtractionCompleted: { $ref: '#/components/messages/ExtractionCompleted' }
+  notification/workflow:
+    address: notification-workflow-q
+    description: >
+      Section notification (source notification-svc). Consumed off the
+      notification-workflow-q queue, which the Workflow-Events Consumer owns on
+      Notification's notification-events topic, and forwarded over HTTP by it.
+      NotificationDeliveryFailed is not in the queue's filter.
+    bindings:
+      sqs:
+        queue:
+          name: notification-workflow-q
+          fifoQueue: false
+    messages:
+      NotificationCreated: { $ref: '#/components/messages/NotificationCreated' }
+      NotificationRead: { $ref: '#/components/messages/NotificationRead' }
 
 operations:
   receiveWorkflowEvents:
@@ -86,6 +103,14 @@ operations:
       handled, 400 means malformed (not retried), 502 means a transient Valkey
       failure (retried). A redelivery appends a duplicate entry, which clients
       tolerate by the envelope id.
+  receiveNotificationEvents:
+    action: receive
+    channel: { $ref: '#/channels/notification~1workflow' }
+    description: >
+      Each event is appended to the Valkey Stream of the one user its `user_id`
+      names. The section never reaches tenant administrators, and the payload
+      carries no `recipients` list. 2xx means handled, 400 means malformed (not
+      retried), 502 means a transient Valkey failure (retried).
 
 components:
   messages:
@@ -185,6 +210,18 @@ components:
       description: An instance event. The Workflow Execution Service names the user who started the instance.
       x-schema-owner: workflow-execution-service
       payload: { $ref: '#/components/schemas/RoutedPayload' }
+    NotificationCreated:
+      name: NotificationCreated
+      x-lifecycle: { status: active }
+      description: A notification was created for one user. The browser updates the unread badge and shows a toast. The payload carries a title and a deep link, no body text.
+      x-schema-owner: notification
+      payload: { $ref: '#/components/schemas/UserAddressedPayload' }
+    NotificationRead:
+      name: NotificationRead
+      x-lifecycle: { status: active }
+      description: A user marked notifications read. It keeps the badge in step across the user's tabs and devices.
+      x-schema-owner: notification
+      payload: { $ref: '#/components/schemas/UserAddressedPayload' }
     GenerationStarted:
       name: GenerationStarted
       x-lifecycle: { status: active }
@@ -258,6 +295,13 @@ components:
             Who receives the event; required, and empty when the producer names no
             one. A repeated entry is written once.
           items: { $ref: '#/components/schemas/Recipient' }
+    UserAddressedPayload:
+      type: object
+      additionalProperties: true
+      required: [user_id]
+      description: Used by a section that sets recipient_field. The one user the event is for is named by that payload field, not by `recipients`.
+      properties:
+        user_id: { type: string, format: uuid, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' }
     Recipient:
       type: object
       additionalProperties: true

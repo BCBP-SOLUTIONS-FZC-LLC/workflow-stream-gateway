@@ -76,3 +76,36 @@ func TestFanout_AnLLMEventReachesItsRecipientsAndNotTheTenantTier(t *testing.T) 
 	require.NoError(t, err)
 	assert.Empty(t, tenant, "LLM events do not reach the tenant administrators")
 }
+
+func TestFanout_ANotificationEventReachesOnlyTheUserItNames(t *testing.T) {
+	client := newClient(t)
+	routes, err := routingfile.Load("../../../config/routing.yaml")
+	require.NoError(t, err)
+	fanout := usecase.NewFanoutService(valkey.NewEventStore(client, 10*time.Minute, 15*time.Minute), routes, usecase.CallerCheckOff)
+	streams := valkey.NewStreamStore(client)
+	ctx := context.Background()
+	const tenant = "00000000-0000-4000-8000-0000000003f1"
+	const user = "00000000-0000-4000-8000-0000000003a1"
+	const other = "00000000-0000-4000-8000-0000000003a2"
+
+	name, err := fanout.Ingest(ctx, usecase.IngestInput{
+		Source:      "notification-svc",
+		EventType:   "NotificationCreated",
+		TenantID:    tenant,
+		Payload:     []byte(`{"user_id":"` + user + `","title":"t"}`),
+		RawEnvelope: []byte(`{"type":"NotificationCreated"}`),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "notification.NotificationCreated", name)
+
+	frames, err := streams.RangeSince(ctx, usecase.StreamTarget{TenantID: tenant, UserID: user}, "0-0")
+	require.NoError(t, err)
+	require.Len(t, frames, 1)
+	assert.Equal(t, "notification.NotificationCreated", frames[0].EventType)
+
+	for _, target := range []usecase.StreamTarget{{TenantID: tenant, UserID: other}, {TenantID: tenant}} {
+		frames, err := streams.RangeSince(ctx, target, "0-0")
+		require.NoError(t, err)
+		assert.Empty(t, frames, "%+v", target)
+	}
+}
