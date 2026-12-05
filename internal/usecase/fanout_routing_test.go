@@ -204,11 +204,10 @@ func TestFanoutService_Ingest_ARecipientFieldAddressesTheOneUserItNames(t *testi
 		"notification": {Source: "notification-svc", Callers: []string{workflowCaller}, TenantAdmins: &no, RecipientField: "user_id", Events: []string{"NotificationCreated"}},
 	}})
 	require.NoError(t, err)
-	svc := NewFanoutService(&fakeEventStore{}, table, CallerCheckOff)
 	in := IngestInput{Source: "notification-svc", EventType: "NotificationCreated", TenantID: "00000000-0000-4000-8000-0000000000a1"}
 
 	store := &fakeEventStore{}
-	svc = NewFanoutService(store, table, CallerCheckOff)
+	svc := NewFanoutService(store, table, CallerCheckOff)
 	in.Payload = []byte(`{"user_id":"00000000-0000-4000-8000-0000000000a2","title":"t"}`)
 	name, err := svc.Ingest(context.Background(), in)
 	require.NoError(t, err)
