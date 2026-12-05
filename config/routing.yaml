@@ -45,7 +45,7 @@ services:
       - NotificationRead
   llm:
     source: llm-retrieval-generation
-    callers: [llm/llm-retrieval-generation]
+    callers: [llm-rag/llm-retrieval-generation]
     tenant_admins: false
     events:
       - GenerationStarted

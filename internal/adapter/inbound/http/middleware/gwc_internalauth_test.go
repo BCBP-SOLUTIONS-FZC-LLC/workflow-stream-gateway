@@ -14,7 +14,7 @@ import (
 func gwCEngine() *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.Use(RequireSystemCaller())
+	r.Use(RequireSystemCaller(testCallerRoles))
 	r.POST("/api/v1/internal/events", func(c *gin.Context) { c.Status(http.StatusOK) })
 	return r
 }

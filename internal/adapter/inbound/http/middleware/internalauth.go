@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -9,13 +10,12 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/problem"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/domain"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/observability"
 )
 
-func RequireSystemCaller() gin.HandlerFunc {
+func RequireSystemCaller(allowedRoles []string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if reason := rejectionReason(c); reason != "" {
+		if reason := rejectionReason(c, allowedRoles); reason != "" {
 			recordRejection(reason)
 			gincommon.AbortWithProblem(c, problem.NewUnauthorizedError("missing or invalid internal caller identity"))
 			return
@@ -30,19 +30,19 @@ func recordRejection(reason string) {
 	}
 }
 
-func rejectionReason(c *gin.Context) string {
+func rejectionReason(c *gin.Context, allowedRoles []string) string {
 	switch {
 	case strings.TrimSpace(c.GetHeader("x-user-id")) == "":
 		return "missing_user"
-	case !hasSystemRole(c.GetHeader("x-tenant-roles")):
+	case !hasAllowedRole(c.GetHeader("x-tenant-roles"), allowedRoles):
 		return "missing_role"
 	}
 	return ""
 }
 
-func hasSystemRole(roles string) bool {
+func hasAllowedRole(roles string, allowedRoles []string) bool {
 	for _, r := range strings.Split(roles, ",") {
-		if strings.TrimSpace(r) == domain.SystemCaller {
+		if slices.Contains(allowedRoles, strings.TrimSpace(r)) {
 			return true
 		}
 	}

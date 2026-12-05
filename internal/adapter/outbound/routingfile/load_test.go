@@ -41,6 +41,8 @@ func TestLoad_TheShippedFileRoutesTheWorkflowAndLLMEvents(t *testing.T) {
 	llm, ok := table.Lookup("llm-retrieval-generation", "GenerationProgressed")
 	require.True(t, ok)
 	assert.False(t, llm.TenantAdmins)
+	assert.True(t, llm.Admits("llm-rag/llm-retrieval-generation"), "the LLM consumer runs in the llm-rag namespace")
+	assert.False(t, llm.Admits("llm/llm-retrieval-generation"))
 }
 
 func TestLoad_RefusesAMissingOrUnreadableFile(t *testing.T) {

@@ -67,6 +67,7 @@ env:
   STREAM_RETENTION_WINDOW: "10m"
   STREAM_KEY_TTL: "15m"
   CONNECTION_CAP_PER_USER: "5" # provisional — LLD §9.3/Appendix B, not validated against real usage
+  INTERNAL_CALLER_ROLES: "iam-system,llm-system" # roles the internal events route admits in x-tenant-roles; the mesh identity and the routing file bind the real caller
   HEARTBEAT_INTERVAL: "15s" # provisional — pending real ingress idle-timeout confirmation (LLD Appendix B)
 
 envFromSecret:
@@ -145,7 +146,7 @@ networkPolicy:
   # confirm with Platform: the LLM subsystem's consumer (POST /api/v1/internal/events).
   otherNamespaceCallers:
     - namespaceSelector:
-        kubernetes.io/metadata.name: llm
+        kubernetes.io/metadata.name: llm-rag
       podSelector:
         app.kubernetes.io/name: llm-retrieval-generation
   additionalIngressRules: []
@@ -175,7 +176,7 @@ authorizationPolicy:
         - namespace: workflow-app
           serviceAccount: workflow-events-consumer
         # The LLM subsystem's own consumer forwards its generation events; its namespace is Platform's to set.
-        - namespace: llm
+        - namespace: llm-rag
           serviceAccount: llm-retrieval-generation
 
 prometheusRule:
@@ -277,7 +278,7 @@ routing:
         - NotificationRead
     llm:
       source: llm-retrieval-generation
-      callers: [llm/llm-retrieval-generation]
+      callers: [llm-rag/llm-retrieval-generation]
       tenant_admins: false
       events:
         - GenerationStarted

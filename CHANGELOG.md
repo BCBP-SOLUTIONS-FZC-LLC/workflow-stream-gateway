@@ -10,7 +10,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 
 ### Added
 
+- `INTERNAL_CALLER_ROLES` (default `iam-system,llm-system`, set in the chart's `env`): the roles the internal events route admits in `x-tenant-roles`, separated by commas. An empty list or a blank entry fails startup. The role is no longer a constant in the code.
 - **Notification events reach the browser** (Notification hand-off C-WF-2). A routing section for `notification-svc` carries `NotificationCreated` and `NotificationRead` as `notification.NotificationCreated` and `notification.NotificationRead`. A section may name a `recipient_field`, the payload field holding the one user the event is for (`user_id` here), where the other sections read the `recipients` list. Notification events never reach tenant administrators.
+
+### Changed
+
+- The LLM subsystem's consumer is admitted: its role `llm-system` was refused with `401`. Any role outside the list is still refused with `401`.
+- The LLM subsystem's consumer runs in the namespace `llm-rag`: the `llm` routing section, the network policy and the authorization policy name `llm-rag/llm-retrieval-generation` (the service account is unchanged). The old namespace was refused with `403` by the routing binding.
 
 ## [0.2.0] — 2026-12-02
 
