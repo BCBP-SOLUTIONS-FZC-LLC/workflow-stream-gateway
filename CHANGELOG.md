@@ -21,6 +21,7 @@ A MINOR release under `0.x` that carries a **breaking** change to the error body
 
 - **Go 1.27.5** builds and tests the gateway, with golangci-lint v2.16.0 and govulncheck v1.11.0.
 - **CI runs OWASP Dependency-Check on `go.mod`** (`validate-dependencies.yml`), as the platform libraries do. A finding of CVSS 7 or above fails the pull request, `main` and the release. A suppression lives only in `config/dependency-check-suppressions.xml`, one CVE at a time, with its reason, owner and an expiry of 16 March 2027. It needs the organization secret `NVD_API_KEY`; a pull request without access to it is skipped with a notice.
+- **A pull request shows only the required checks and the dependency scan.** The CHANGELOG check is a step of the quality job, and the separate `CI gate` and `CHANGELOG updated` checks are gone. A draft or a pull request labelled `skip-ci` still skips the jobs; one that changes only documentation now runs them.
 - The LLM subsystem's consumer is admitted: its role `llm-system` was refused with `401`. Any role outside the list is still refused with `401`.
 - The LLM subsystem's consumer runs in the namespace `llm-rag`: the `llm` routing section, the network policy and the authorization policy name `llm-rag/llm-retrieval-generation` (the service account is unchanged). The old namespace was refused with `403` by the routing binding.
 

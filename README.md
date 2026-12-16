@@ -192,7 +192,7 @@ Every series carries `domain` (`workflow`), `service` (`workflow-stream-gateway`
 
 ## CI
 
-Pull requests and pushes run `ci.yml`: a `ci-gate` job decides whether to skip (a draft, a change to documentation only, or the `skip-ci` label), then `validate-quality`, `validate-test` and `validate-dependencies` (the OWASP Dependency-Check scan of `go.mod`, failing at CVSS 7; suppressions only in `config/dependency-check-suppressions.xml`), an image job that lints the Dockerfile and builds the image, a Trivy scan for fixable HIGH and CRITICAL findings, and a smoke test (`make smoke-test`) that runs the image against Valkey, mints a ticket, opens a stream and checks that an ingested event reaches it. A skipped run still reports every required check as skipped, so nothing is left waiting, and marking a draft ready starts CI. `changelog-check.yml` requires a CHANGELOG entry on pull requests that touch code or contracts.
+Pull requests and pushes run `ci.yml`: a draft or a pull request with the `skip-ci` label skips every job. It runs `validate-quality`, `validate-test` and `validate-dependencies` (the OWASP Dependency-Check scan of `go.mod`, failing at CVSS 7; suppressions only in `config/dependency-check-suppressions.xml`), an image job that lints the Dockerfile and builds the image, a Trivy scan for fixable HIGH and CRITICAL findings, and a smoke test (`make smoke-test`) that runs the image against Valkey, mints a ticket, opens a stream and checks that an ingested event reaches it. A skipped run still reports every required check as skipped, so nothing is left waiting, and marking a draft ready starts CI. `validate-quality` requires a CHANGELOG entry on pull requests that touch code or contracts.
 
 ## Versioning and releases
 

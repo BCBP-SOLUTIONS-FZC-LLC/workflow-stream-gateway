@@ -4,7 +4,7 @@ name: Validate / Quality
   workflow_call:
     inputs:
       skip:
-        description: 'True for a draft, a documentation-only change or a PR with the skip-ci label; every job then reports skipped, so the required checks pass instead of waiting'
+        description: 'True for a draft or a PR with the skip-ci label; every job then reports skipped, so the required checks pass instead of waiting'
         type: boolean
         required: false
         default: false
@@ -31,6 +31,19 @@ jobs:
           persist-credentials: false
           token: ${{ secrets.CI_REPO_READ_TOKEN || github.token }}
           fetch-depth: 0 # the contract breaking-change gate reads main's spec
+
+      # A pull request that changes internal/, api/ or cmd/ adds its CHANGELOG entry.
+      - name: CHANGELOG updated
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
+          if grep -qE '^(internal|api|cmd)/' <<<"$changed" && ! grep -qx 'CHANGELOG.md' <<<"$changed"; then
+            echo "::error file=CHANGELOG.md,title=CHANGELOG not updated::This pull request changes internal/, api/ or cmd/ but not CHANGELOG.md. Add an entry under '## [Unreleased]'."
+            exit 1
+          fi
 
       - name: Set up Go
         uses: actions/setup-go@v7
