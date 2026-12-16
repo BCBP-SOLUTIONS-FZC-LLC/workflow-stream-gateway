@@ -1,3 +1,11 @@
+# The same jobs as the IAM services' pipelines:
+#
+#   validate-test ──────────┐
+#   build-image ────────────┴──► trivy ──────┐
+#                           └──► smoke ──────┼──► pr-summary (PR events only)
+#   validate-quality ────────────────────────┤
+#   validate-dependencies ───────────────────┘
+#
 # A draft PR or a PR labeled "skip-ci" skips the jobs below, and every required
 # check still reports (skipped counts as passed), so none is ever left waiting.
 # The reusable Validate workflows are always called and skip their own job: a
@@ -52,7 +60,7 @@ jobs:
       GO_PRIVATE_TOKEN: ${{ secrets.GO_PRIVATE_TOKEN }}
       NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
 
-  build-image-cache:
+  build-image:
     name: Build image (cache)
     if: ${{ !(github.event_name == 'pull_request' && (github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'skip-ci'))) }}
     runs-on: ubuntu-latest
@@ -87,9 +95,9 @@ jobs:
           cache-from: type=gha,scope=stream-gateway
           cache-to: type=gha,mode=max,scope=stream-gateway
 
-  trivy-cve-scan:
+  trivy:
     name: Trivy CVE scan
-    needs: [build-image-cache]
+    needs: [validate-test, build-image]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -138,9 +146,9 @@ jobs:
           severity: HIGH,CRITICAL
           cache-dir: .trivy-cache
 
-  smoke-tests:
+  smoke:
     name: Smoke tests
-    needs: [build-image-cache]
+    needs: [validate-test, build-image]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -172,7 +180,7 @@ jobs:
   pr-summary:
     name: PR summary
     if: always() && github.event_name == 'pull_request'
-    needs: [validate-quality, validate-test, build-image-cache, trivy-cve-scan, smoke-tests, validate-dependencies]
+    needs: [validate-test, validate-quality, validate-dependencies, build-image, trivy, smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

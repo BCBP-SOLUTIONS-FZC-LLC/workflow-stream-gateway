@@ -39,6 +39,7 @@ jobs:
           cache-dependency-path: |
             go.sum
             go.mod
+            .github/workflows/validate-test.yml
 
       - name: Configure private module access
         env:
@@ -69,6 +70,17 @@ jobs:
           name: coverage
           path: .coverage/coverage.out
           if-no-files-found: ignore
+
+      - name: Cache go-arch-lint
+        uses: actions/cache@v4
+        with:
+          path: .tools/go-arch-lint
+          key: go-arch-lint-${{ runner.os }}-${{ hashFiles('Makefile') }}
+
+      - name: Architecture lint
+        run: |
+          [ -x .tools/go-arch-lint ] || GOBIN="$PWD/.tools" go install "github.com/fe3dback/go-arch-lint@$(awk '/^GOARCHLINT_VERSION/ {print $3}' Makefile)"
+          make arch-lint
 
       - name: Install Hurl
         env:

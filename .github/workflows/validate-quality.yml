@@ -53,6 +53,7 @@ jobs:
           cache-dependency-path: |
             go.sum
             go.mod
+            .github/workflows/validate-quality.yml
 
       - name: Configure private module access
         env:
@@ -68,7 +69,15 @@ jobs:
       - name: Verify modules
         run: go mod verify
 
+      - name: Cache dev tools
+        id: tools-cache
+        uses: actions/cache@v4
+        with:
+          path: .tools
+          key: dev-tools-${{ runner.os }}-${{ hashFiles('Makefile') }}
+
       - name: Install dev tools
+        if: steps.tools-cache.outputs.cache-hit != 'true'
         run: make tools
 
       - name: Format check
@@ -87,9 +96,6 @@ jobs:
 
       - name: Lint
         run: make lint
-
-      - name: Arch-lint
-        run: make arch-lint
 
       # The metrics lint renders the chart's alert rules, so helm is set up first.
       - uses: azure/setup-helm@v4
