@@ -76,6 +76,37 @@ func resolveSingleUser(fields map[string]json.RawMessage, field string) (target,
 	return target{users: []string{id}}, nil
 }
 
+func withhold(rawEnvelope, payload []byte, names []string) ([]byte, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &fields); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidPayload, err)
+	}
+	before := len(fields)
+	for _, name := range names {
+		delete(fields, name)
+	}
+	if len(fields) == before {
+		return rawEnvelope, nil
+	}
+	data, err := json.Marshal(fields)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidPayload, err)
+	}
+	var envelope map[string]json.RawMessage
+	if err := json.Unmarshal(rawEnvelope, &envelope); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidPayload, err)
+	}
+	if envelope == nil {
+		return nil, fmt.Errorf("%w: the envelope must be a JSON object", ErrInvalidPayload)
+	}
+	envelope["data"] = data
+	stored, err := json.Marshal(envelope)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidPayload, err)
+	}
+	return stored, nil
+}
+
 type EventStreamStore interface {
 	AppendEvent(ctx context.Context, tenantID, userID, eventType string, rawEnvelope []byte) error
 	AppendBroadcastEvent(ctx context.Context, tenantID, eventType string, rawEnvelope []byte) error
@@ -117,21 +148,25 @@ func (s *FanoutService) Ingest(ctx context.Context, in IngestInput) (string, err
 	if err != nil {
 		return name, err
 	}
+	event, err := withhold(in.RawEnvelope, in.Payload, route.WithheldFields)
+	if err != nil {
+		return name, err
+	}
 
 	for _, userID := range t.users {
-		if err := s.store.AppendEvent(ctx, in.TenantID, userID, name, in.RawEnvelope); err != nil {
+		if err := s.store.AppendEvent(ctx, in.TenantID, userID, name, event); err != nil {
 			return name, fmt.Errorf("append event: %w", err)
 		}
 	}
 
 	if route.TenantAdmins {
-		if err := s.store.AppendBroadcastEvent(ctx, in.TenantID, name, in.RawEnvelope); err != nil {
+		if err := s.store.AppendBroadcastEvent(ctx, in.TenantID, name, event); err != nil {
 			return name, fmt.Errorf("append broadcast event: %w", err)
 		}
 	}
 
 	for _, departmentID := range t.departments {
-		if err := s.store.AppendDepartmentEvent(ctx, in.TenantID, departmentID, name, in.RawEnvelope); err != nil {
+		if err := s.store.AppendDepartmentEvent(ctx, in.TenantID, departmentID, name, event); err != nil {
 			return name, fmt.Errorf("append department event: %w", err)
 		}
 	}

@@ -9,6 +9,8 @@
 # post the section's events; another caller is refused with 403.
 # `tenant_admins` says whether the service's events also reach the tenant's
 # administrators. The browser receives each event as `<service>.<type>`.
+# `withheld_fields` names payload fields removed before an event is stored, so
+# they reach no browser, administrators' included.
 #
 # The chart carries the same content as `routing` values; a test fails when
 # they differ.
@@ -18,6 +20,7 @@ services:
     source: workflow-execution-svc
     callers: [workflow-app/workflow-events-consumer]
     tenant_admins: true
+    withheld_fields: [resolved_inputs, output_mapping, mapped_outputs]
     events:
       - WorkflowTaskCreated
       - WorkflowTaskClaimed

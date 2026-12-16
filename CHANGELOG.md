@@ -17,6 +17,10 @@ A MINOR release under `0.x` that carries a **breaking** change to the error body
 - `INTERNAL_CALLER_ROLES` (default `iam-system,llm-system`, set in the chart's `env`): the roles the internal events route admits in `x-tenant-roles`, separated by commas. An empty list or a blank entry fails startup. The role is no longer a constant in the code.
 - **Notification events reach the browser** (Notification hand-off C-WF-2). A routing section for `notification-svc` carries `NotificationCreated` and `NotificationRead` as `notification.NotificationCreated` and `notification.NotificationRead`. A section may name a `recipient_field`, the payload field holding the one user the event is for (`user_id` here), where the other sections read the `recipients` list. Notification events never reach tenant administrators.
 
+### Security
+
+- **Automatic steps' inputs and outputs no longer reach the browser** (LLD rev 1.25). Every reader of a workflow event received the `resolved_inputs` and `output_mapping` of `WorkflowTaskCreated`, and would have received the new `mapped_outputs` of `WorkflowTaskCompleted`. A routing section may now list `withheld_fields`, payload fields removed before the event is stored for any reader, administrators included. The shipped file and the chart withhold these three. A deployment with its own routing file adds the setting itself.
+
 ### Changed
 
 - **Go 1.27.5** builds and tests the gateway, with golangci-lint v2.16.0 and govulncheck v1.11.0.

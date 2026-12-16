@@ -251,6 +251,7 @@ routing:
       source: workflow-execution-svc
       callers: [workflow-app/workflow-events-consumer]
       tenant_admins: true
+      withheld_fields: [resolved_inputs, output_mapping, mapped_outputs]
       events:
         - WorkflowTaskCreated
         - WorkflowTaskClaimed

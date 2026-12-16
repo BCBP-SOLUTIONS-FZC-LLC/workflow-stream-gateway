@@ -15,7 +15,10 @@ info:
     user's streams in the envelope's tenant, a `department` entry reaches the
     streams whose ticket carries that department. A section that sets
     recipient_field (the notification section, `user_id`) names its one user in that
-    payload field instead. A service whose section sets
+    payload field instead. A section's withheld_fields (the workflow section:
+    resolved_inputs, output_mapping and mapped_outputs, the inputs and outputs of
+    automatic steps) are removed from the payload before any browser receives the
+    event. A service whose section sets
     tenant_admins also reaches the tenant's administrators (the workflow section
     does, the llm section does not). Payload schemas are owned and registered by
     the producing service; only the fields this service reads are stated here.
