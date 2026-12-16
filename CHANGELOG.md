@@ -43,6 +43,10 @@ A MINOR release under `0.x` that carries a **breaking** change to the error body
 - **Migration (callers).** The event consumer classifies forwards by status only, so its retries and dead-lettering are unchanged; its copy of this OpenAPI is refreshed in its own release. A client branches on `errorCode`, never on `detail`, and quotes `X-Request-ID` and `traceId` when reporting a failure. `make contract-breaking` reports the removal of `code` and the format change of `type`: both are intended.
 - **Specs and tests.** The OpenAPI carries `platform-gincommon`'s `ProblemDetails` and `ValidationError` schemas verbatim, every error response references them and names its codes, and each route declares the `500` the library can write. Tests fail when either schema drifts from the library or an error response uses another body. Error codes and titles are constants in one file. The handler, router, middleware, integration and Hurl tests assert the new format.
 
+### Security
+
+- `golang.org/x/net` v0.63.0 → v0.64.0 for CVE-2026-97044 and CVE-2026-97047, and Go 1.26.11 → 1.26.12 for GO-2026-7037, GO-2026-7039, GO-2026-7049, GO-2026-7051 and GO-2026-7052 in the standard library. The build image's digest moves to Go 1.26.12.
+
 ### Changed (platform libraries)
 
 - **`platform-gincommon` v1.6.0 → v2.8.0.** A new major version: the module path is `github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2`. The registry adds `platform_unclassified_errors_total`, now in `docs/observability/metric-registry.md`. OpenTelemetry moves to 1.47.0 (GO-2026-6974, GO-2026-6975).
