@@ -41,7 +41,7 @@ func TestRun_OpenStreamsDoNotStarveEventIngest(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- run(ctx, cfg, log) }()
-	defer func() { cancel(); <-done }()
+	defer func() { cancel(); assert.NoError(t, <-done) }()
 	base := fmt.Sprintf("http://127.0.0.1:%d", httpPort)
 	require.Eventually(t, func() bool {
 		resp, err := http.Get(base + "/readyz")

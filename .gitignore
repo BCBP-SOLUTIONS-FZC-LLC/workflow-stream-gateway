@@ -50,3 +50,6 @@ go.work.sum
 !.claude/agents/
 .claude/CLAUDE.local.md
 .claude/NEXT_STEPS.md
+
+# OWASP Dependency-Check report
+/target/

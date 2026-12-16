@@ -19,6 +19,8 @@ A MINOR release under `0.x` that carries a **breaking** change to the error body
 
 ### Changed
 
+- **Go 1.27.5** builds and tests the gateway, with golangci-lint v2.16.0 and govulncheck v1.11.0.
+- **CI runs OWASP Dependency-Check on `go.mod`** (`validate-dependencies.yml`), as the platform libraries do. A finding of CVSS 7 or above fails the pull request, `main` and the release. A suppression lives only in `config/dependency-check-suppressions.xml`, one CVE at a time, with its reason, owner and an expiry of 16 March 2027. It needs the organization secret `NVD_API_KEY`; a pull request without access to it is skipped with a notice.
 - The LLM subsystem's consumer is admitted: its role `llm-system` was refused with `401`. Any role outside the list is still refused with `401`.
 - The LLM subsystem's consumer runs in the namespace `llm-rag`: the `llm` routing section, the network policy and the authorization policy name `llm-rag/llm-retrieval-generation` (the service account is unchanged). The old namespace was refused with `403` by the routing binding.
 
@@ -45,12 +47,12 @@ A MINOR release under `0.x` that carries a **breaking** change to the error body
 
 ### Security
 
-- `golang.org/x/net` v0.63.0 → v0.64.0 for CVE-2026-97044 and CVE-2026-97047, and Go 1.26.11 → 1.26.12 for GO-2026-7037, GO-2026-7039, GO-2026-7049, GO-2026-7051 and GO-2026-7052 in the standard library. The build image's digest moves to Go 1.26.12.
+- `golang.org/x/net` v0.63.0 → v0.64.0 for CVE-2026-97044 and CVE-2026-97047, and Go 1.26.11 → 1.27.5, which carries the fixes for GO-2026-7037, GO-2026-7039, GO-2026-7049, GO-2026-7051 and GO-2026-7052 in the standard library.
 
 ### Changed (platform libraries)
 
-- **`platform-gincommon` v1.6.0 → v2.8.0.** A new major version: the module path is `github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2`. The registry adds `platform_unclassified_errors_total`, now in `docs/observability/metric-registry.md`. OpenTelemetry moves to 1.47.0 (GO-2026-6974, GO-2026-6975).
-- **`platform-events` v2.2.1 → v2.4.0**, additive.
+- **`platform-gincommon` v1.6.0 → v2.10.2.** A new major version: the module path is `github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2`. The registry adds `platform_unclassified_errors_total`, now in `docs/observability/metric-registry.md`. OpenTelemetry moves to 1.47.0 (GO-2026-6974, GO-2026-6975).
+- **`platform-events` v2.2.1 → v2.5.0**, additive.
 - **Dependencies refreshed (`go get -u ./...`):** go-redis 9.24.1, gRPC 1.85.0, testcontainers-go 0.45.0 and the indirect modules to their latest.
 
 ### Changed (checks, local stack and CI layout)

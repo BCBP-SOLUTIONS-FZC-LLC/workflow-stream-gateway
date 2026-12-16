@@ -5,8 +5,8 @@ ifneq ($(wildcard .env),)
   export
 endif
 
-GOLANGCI_VERSION    := v2.12.2
-GOVULNCHECK_VERSION := v1.1.4
+GOLANGCI_VERSION    := v2.16.0
+GOVULNCHECK_VERSION := v1.11.0
 GOARCHLINT_VERSION   := v1.15.0
 HADOLINT_VERSION    := v2.12.0
 TRIVY_VERSION       := 0.71.2
@@ -392,9 +392,9 @@ helm-authz-check:
 
 ## pin-base-images: Resolve current digests for the Dockerfile base images and pin them
 pin-base-images:
-	@GOLANG_DIGEST=$$(docker buildx imagetools inspect golang:1.26-alpine | awk '/^Digest:/{print $$2; exit}'); \
+	@GOLANG_DIGEST=$$(docker buildx imagetools inspect golang:1.27-alpine | awk '/^Digest:/{print $$2; exit}'); \
 	DISTROLESS_DIGEST=$$(docker buildx imagetools inspect gcr.io/distroless/static-debian12:nonroot | awk '/^Digest:/{print $$2; exit}'); \
-	sed -E -i.bak "s|^(FROM golang:1\.26-alpine)(@sha256:[0-9a-f]+)?( AS [A-Za-z0-9_-]+)?|\\1@$$GOLANG_DIGEST\\3|" Dockerfile; \
+	sed -E -i.bak "s|^(FROM golang:1\.27-alpine)(@sha256:[0-9a-f]+)?( AS [A-Za-z0-9_-]+)?|\\1@$$GOLANG_DIGEST\\3|" Dockerfile; \
 	sed -E -i.bak "s|^(FROM gcr\.io/distroless/static-debian12:nonroot)(@sha256:[0-9a-f]+)?( AS [A-Za-z0-9_-]+)?|\\1@$$DISTROLESS_DIGEST\\3|" Dockerfile; \
 	rm -f Dockerfile.bak; \
 	echo "Pinned base images"

@@ -4,7 +4,7 @@
 
 | Tool | Install |
 | --- | --- |
-| Go 1.26+ | [go.dev/dl](https://go.dev/dl) |
+| Go 1.27.5+ | [go.dev/dl](https://go.dev/dl) |
 | Docker, for integration tests and `docker compose` | [docs.docker.com](https://docs.docker.com/get-docker/) |
 | Private module access | `go env -w GOPRIVATE=github.com/BCBP-SOLUTIONS-FZC-LLC/*` and SSH access to the organisation |
 
