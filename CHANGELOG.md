@@ -10,15 +10,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 
 ## [0.2.0] — 2026-12-16
 
-A MINOR release under `0.x` that carries a **breaking** change to the error body of every HTTP route: every error is the platform's shared RFC 9457 problem. It also admits the LLM subsystem's consumer and carries Notification events to the browser. Read the **Migration** bullets before deploying; the service is not yet deployed to a live environment. LLD revision 1.24.
+A MINOR release under `0.x` that carries a **breaking** change to the error body of every HTTP route: every error is the platform's shared RFC 9457 problem. It also admits the LLM subsystem's consumer and carries Notification events to the browser. Read the **Migration** bullets before deploying; the service is not yet deployed to a live environment. LLD revision 1.26.
 
 ### Added
 
 - `INTERNAL_CALLER_ROLES` (default `iam-system,llm-system`, set in the chart's `env`): the roles the internal events route admits in `x-tenant-roles`, separated by commas. An empty list or a blank entry fails startup. The role is no longer a constant in the code.
 - **Notification events reach the browser** (Notification hand-off C-WF-2). A routing section for `notification-svc` carries `NotificationCreated` and `NotificationRead` as `notification.NotificationCreated` and `notification.NotificationRead`. A section may name a `recipient_field`, the payload field holding the one user the event is for (`user_id` here), where the other sections read the `recipients` list. Notification events never reach tenant administrators.
+- **The Tender Service's events reach the browser** (LLD rev 1.26). A routing section for `tender-service` carries ten events, for example `tender.TenderSectionSubmitted`, to the users and departments they name. They never reach tenant administrators, and `contract_value` and `currency` are removed.
 
 ### Security
 
+- **A Tender's workflow events no longer reach tenant administrators** (LLD rev 1.26). A Tender can be restricted to named people. A routing section may now list `tenant_admins_except_subjects`, and the shipped file and the chart list `tender` for the workflow section. A deployment with its own routing file must add the line. The Execution Service sends `subject_type` from its LLD rev 1.190.
 - **Automatic steps' inputs and outputs no longer reach the browser** (LLD rev 1.25). Every reader of a workflow event received the `resolved_inputs` and `output_mapping` of `WorkflowTaskCreated`, and would have received the new `mapped_outputs` of `WorkflowTaskCompleted`. A routing section may now list `withheld_fields`, payload fields removed before the event is stored for any reader, administrators included. The shipped file and the chart withhold these three. A deployment with its own routing file adds the setting itself.
 
 ### Changed

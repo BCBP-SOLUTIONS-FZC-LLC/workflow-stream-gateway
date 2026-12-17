@@ -251,6 +251,7 @@ routing:
       source: workflow-execution-svc
       callers: [workflow-app/workflow-events-consumer]
       tenant_admins: true
+      tenant_admins_except_subjects: [tender]
       withheld_fields: [resolved_inputs, output_mapping, mapped_outputs]
       events:
         - WorkflowTaskCreated
@@ -277,6 +278,22 @@ routing:
       events:
         - NotificationCreated
         - NotificationRead
+    tender:
+      source: tender-service
+      callers: [workflow-app/workflow-events-consumer]
+      tenant_admins: false
+      withheld_fields: [contract_value, currency]
+      events:
+        - TenderDocumentIndexed
+        - TenderDocumentQuarantined
+        - TenderKeyInformationExtracted
+        - TenderKeyInformationReExtracted
+        - TenderSectionSubmitted
+        - TenderSectionReviewed
+        - TenderSectionReturned
+        - TenderSectionSourceRemoved
+        - TenderSubmissionIssued
+        - TenderSubmissionResponseReceived
     llm:
       source: llm-retrieval-generation
       callers: [llm-rag/llm-retrieval-generation]

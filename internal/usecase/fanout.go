@@ -76,6 +76,19 @@ func resolveSingleUser(fields map[string]json.RawMessage, field string) (target,
 	return target{users: []string{id}}, nil
 }
 
+func reachesTenantAdmins(route domain.Route, payload []byte) (bool, error) {
+	if !route.TenantAdmins || len(route.TenantAdminsExceptSubjects) == 0 {
+		return route.TenantAdmins, nil
+	}
+	var fields struct {
+		SubjectType string `json:"subject_type"`
+	}
+	if err := json.Unmarshal(payload, &fields); err != nil {
+		return false, fmt.Errorf("%w: subject_type must be a string: %v", ErrInvalidPayload, err)
+	}
+	return route.ReachesTenantAdmins(fields.SubjectType), nil
+}
+
 func withhold(rawEnvelope, payload []byte, names []string) ([]byte, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(payload, &fields); err != nil {
@@ -148,6 +161,10 @@ func (s *FanoutService) Ingest(ctx context.Context, in IngestInput) (string, err
 	if err != nil {
 		return name, err
 	}
+	toAdmins, err := reachesTenantAdmins(route, in.Payload)
+	if err != nil {
+		return name, err
+	}
 	event, err := withhold(in.RawEnvelope, in.Payload, route.WithheldFields)
 	if err != nil {
 		return name, err
@@ -159,7 +176,7 @@ func (s *FanoutService) Ingest(ctx context.Context, in IngestInput) (string, err
 		}
 	}
 
-	if route.TenantAdmins {
+	if toAdmins {
 		if err := s.store.AppendBroadcastEvent(ctx, in.TenantID, name, event); err != nil {
 			return name, fmt.Errorf("append broadcast event: %w", err)
 		}

@@ -123,6 +123,21 @@ func TestNewRoutingTable_RefusesABrokenFile(t *testing.T) {
 			s.TenantAdmins = nil
 			f.Services["llm"] = s
 		}, `service "llm": tenant_admins is required`},
+		"excepted subjects without administrators": {func(f *RoutingFile) {
+			s := f.Services["llm"]
+			s.TenantAdminsExceptSubjects = []string{"tender"}
+			f.Services["llm"] = s
+		}, `service "llm": tenant_admins_except_subjects needs tenant_admins to be true`},
+		"malformed excepted subject": {func(f *RoutingFile) {
+			s := f.Services["workflow"]
+			s.TenantAdminsExceptSubjects = []string{"Tender"}
+			f.Services["workflow"] = s
+		}, `service "workflow": tenant_admins_except_subjects entry "Tender" must be`},
+		"repeated excepted subject": {func(f *RoutingFile) {
+			s := f.Services["workflow"]
+			s.TenantAdminsExceptSubjects = []string{"tender", "tender"}
+			f.Services["workflow"] = s
+		}, `service "workflow": tenant_admins_except_subjects entry "tender" is listed twice`},
 		"no events": {func(f *RoutingFile) {
 			s := f.Services["llm"]
 			s.Events = nil

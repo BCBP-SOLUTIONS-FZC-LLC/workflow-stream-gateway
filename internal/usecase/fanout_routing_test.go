@@ -303,3 +303,42 @@ func TestNewRoutingTable_WithheldFieldsAreCheckedAgainstTheFieldsTheGatewayReads
 		assert.ErrorContains(t, err, tc.want, name)
 	}
 }
+
+func TestFanoutService_Ingest_AnExceptedSubjectsEventSkipsTheTenantAdmins(t *testing.T) {
+	yes := true
+	table, err := domain.NewRoutingTable(domain.RoutingFile{Version: 1, Services: map[string]domain.ServiceRoutes{
+		"workflow": {
+			Source: workflowSource, Callers: []string{workflowCaller}, TenantAdmins: &yes,
+			TenantAdminsExceptSubjects: []string{"tender"}, Events: []string{eventTaskCreated},
+		},
+	}})
+	require.NoError(t, err)
+	list := `"recipients":[{"kind":"user","id":"` + uuidA + `"}]`
+
+	for name, tc := range map[string]struct {
+		payload   string
+		broadcast int
+		err       error
+	}{
+		"excepted":                     {`{"subject_type":"tender",` + list + `}`, 0, nil},
+		"another subject":              {`{"subject_type":"project",` + list + `}`, 1, nil},
+		"no subject type":              {`{` + list + `}`, 1, nil},
+		"null subject type":            {`{"subject_type":null,` + list + `}`, 1, nil},
+		"a subject type of wrong type": {`{"subject_type":["tender"],` + list + `}`, 0, ErrInvalidPayload},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := &fakeEventStore{}
+
+			_, err := NewFanoutService(store, table, CallerCheckOff).Ingest(context.Background(),
+				IngestInput{Source: workflowSource, EventType: eventTaskCreated, TenantID: uuidA, Payload: []byte(tc.payload)})
+
+			require.ErrorIs(t, err, tc.err)
+			assert.Len(t, store.broadcast, tc.broadcast)
+			if tc.err == nil {
+				assert.Len(t, store.appended, 1)
+			} else {
+				assert.Zero(t, store.calls)
+			}
+		})
+	}
+}

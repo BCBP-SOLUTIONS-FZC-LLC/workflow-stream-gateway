@@ -83,7 +83,7 @@ func TestAsyncAPIChannelsMatchTheShippedRoutes(t *testing.T) {
 	doc := loadAsyncAPI(t)
 	routes := shippedRoutes(t)
 
-	for channel, service := range map[string]string{"wf/workflow/dash": "workflow", "llm/generation": "llm", "notification/workflow": "notification"} {
+	for channel, service := range map[string]string{"wf/workflow/dash": "workflow", "llm/generation": "llm", "notification/workflow": "notification", "tender/gateway": "tender"} {
 		var documented []string
 		for name := range doc.Channels[channel].Messages {
 			documented = append(documented, name)
@@ -95,7 +95,7 @@ func TestAsyncAPIChannelsMatchTheShippedRoutes(t *testing.T) {
 	}
 
 	var all []string
-	for _, service := range []string{"workflow", "llm", "notification"} {
+	for _, service := range []string{"workflow", "llm", "notification", "tender"} {
 		all = append(all, routes.EventTypes(service)...)
 	}
 	sort.Strings(all)

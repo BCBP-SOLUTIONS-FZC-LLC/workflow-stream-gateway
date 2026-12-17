@@ -46,6 +46,7 @@
 | 1.23 | 2026-12-05 | **The internal route's caller roles are configured, and the LLM subsystem's consumer is admitted** (§3.2, §6, §12). `/api/v1/internal/events` admits a request whose `x-tenant-roles` holds any role of the configured list, `iam-system` and `llm-system` by default; another role is refused with `401`. The LLM subsystem's consumer is bound to the namespace `llm-rag` in the routing file, the network policy and the authorization policy. |
 | 1.24 | 2026-12-05 | **Notification events reach the browser** (§6; Notification hand-off C-WF-2). A routing section may set `recipient_field`, naming the payload field of the one user an event is for, and the `notification` section (source `notification-svc`, fed by the Workflow-Events Consumer's `notification-workflow-q`) carries `NotificationCreated` and `NotificationRead` to that user alone, never to tenant administrators. |
 | 1.25 | 2026-12-16 | **Automatic steps' inputs and outputs do not reach the browser** (§1, §3.2, §6, §7, Appendix A decisions 6 and 22). A routing section may list `withheld_fields`, payload fields removed before the event is written to any tier. The `workflow` section withholds `resolved_inputs`, `output_mapping` and `mapped_outputs`, which the event bus carries for the connector worker and the Tender Service. |
+| 1.26 | 2026-12-17 | **The Tender Service's events reach the browser, and a Tender's workflow events reach the step's holders only** (§1, §6, §6.1, §6.2, Appendix A decision 23, Appendix B). The `tender` section (source `tender-service`, fed by the Workflow-Events Consumer's `tender-gateway-q`) carries ten events to the readers they name, never to tenant administrators, and withholds `contract_value` and `currency`. A section may list `tenant_admins_except_subjects`; the `workflow` section lists `tender`. |
 
 ---
 
@@ -78,7 +79,7 @@ It relays domain events as published, except the payload fields the routing file
 
 **In scope:** consuming Execution's outbound event stream (via `event_consumer`, §3) and the LLM subsystem's generation events (via its own consumer, §3), fan-out routing to the correct browser connections — personal, tenant-wide, and per-department (§6) — the SSE connection/ticket-auth lifecycle (§5, §9), and reconnection/backfill (§8).
 
-**Out of scope:** the event types themselves, which their publishers own. Tender, and LLM Ingestion, join as sections of the routing file (§6) once their event types are defined, tracked in Appendix B.
+**Out of scope:** the event types themselves, which their publishers own. LLM Ingestion joins as a section of the routing file (§6) once its event types are defined, tracked in Appendix B.
 
 ---
 
@@ -325,6 +326,8 @@ Every routed event is written to up to three tiers of Valkey Stream (§4) — de
 - The list is required; an empty list names no one. `kind` is `user` or `department`, and `id` is a lower-case UUID, the form of every IAM user and department ID and of the ticket's identity, so it can only name a stream a ticket reads; any other entry refuses the event (§3.2). A repeated entry is written once.
 - A section may instead set `recipient_field`, the payload field holding the one user the event is for (the notification section uses `user_id`); the gateway then reads that field alone, which must be a lower-case UUID, and ignores `recipients`. This is how Notification's `NotificationCreated` and `NotificationRead` reach only the addressed user.
 - A section may list `withheld_fields`, top-level payload fields that are removed before the event is written to any tier, the administrators' included. The `workflow` section withholds `resolved_inputs`, `output_mapping` and `mapped_outputs`: the inputs, output mapping and outputs of an automatic step can hold message bodies, addresses and document references, and Execution's task read shows a step's inputs to administrators only (`execution_service.md` §5). An event that carries none of the listed fields is stored byte for byte as received.
+- The `tender` section withholds `contract_value` and `currency`: an award's value is commercial, and the browser reads it through the Tender Service, which checks who may see it.
+- A section whose `tenant_admins` is true may list `tenant_admins_except_subjects`. An event whose payload `subject_type` is in the list is not written to the administrators' stream (§6.2).
 - The gateway reads no other payload field, so a new event type needs no gateway change beyond its entry in the routing file.
 
 **Routing file.** Routing is data. A YAML file lists, per publishing service, its envelope `source`, the mesh identities (`<namespace>/<service account>`) allowed to post its events (§3.2), whether its events reach the tenant's administrators, and its event types:
@@ -336,6 +339,7 @@ services:
     source: workflow-execution-svc
     callers: [workflow-app/workflow-events-consumer]
     tenant_admins: true
+    tenant_admins_except_subjects: [tender]
     withheld_fields: [resolved_inputs, output_mapping, mapped_outputs]
     events: [WorkflowTaskCreated, WorkflowTaskReassigned, WorkflowInstancePaused]
   llm:
@@ -349,10 +353,16 @@ services:
     tenant_admins: false
     recipient_field: user_id
     events: [NotificationCreated, NotificationRead]
+  tender:
+    source: tender-service
+    callers: [workflow-app/workflow-events-consumer]
+    tenant_admins: false
+    withheld_fields: [contract_value, currency]
+    events: [TenderDocumentIndexed, TenderSectionSubmitted, TenderSubmissionIssued]
 ```
 
 - An event is looked up by the envelope's `source` and `type`; two services may use the same type name. A pair the file does not list is acknowledged and ignored (§3.2).
-- The file is read once at start-up. A file with an unknown key, more than one document, a version other than 1, no services, a service name that is not a lowercase letter followed by lowercase letters, digits and dashes, a service with no source, a `recipient_field` that is not lower-case snake_case, a `withheld_fields` entry that is not lower-case snake_case, is listed twice, or is `recipients` or the section's `recipient_field`, no callers, no `tenant_admins` or no events, a caller that is not `<namespace>/<service account>` or that is listed twice, a source shared by two services, or an event type that is not a letter followed by letters, digits, dots, dashes and underscores, or that is listed twice, fails start-up.
+- The file is read once at start-up. A file with an unknown key, more than one document, a version other than 1, no services, a service name that is not a lowercase letter followed by lowercase letters, digits and dashes, a service with no source, a `recipient_field` that is not lower-case snake_case, a `withheld_fields` entry that is not lower-case snake_case, is listed twice, or is `recipients` or the section's `recipient_field`, a `tenant_admins_except_subjects` entry that is not lower-case snake_case, is listed twice, or stands in a section whose `tenant_admins` is false, no callers, no `tenant_admins` or no events, a caller that is not `<namespace>/<service account>` or that is listed twice, a source shared by two services, or an event type that is not a letter followed by letters, digits, dots, dashes and underscores, or that is listed twice, fails start-up.
 - A change reaches the pods by a rollout, which the chart triggers when the file changes; the service never re-reads the file while running.
 
 ### 6.1 Personal tier
@@ -367,11 +377,15 @@ The Workflow Execution Service names:
 | `WorkflowTaskReassigned` | the new assignee always ("added to your list"); the previous assignee too when there was one ("removed from your list") |
 | Instance-scoped (`WorkflowInstance*`) | the user who started the instance |
 
+For an instance that runs for a Tender (`subject_type` `tender`) Execution names the assignees only: no department on a task-scoped event, and no one on an instance-scoped one.
+
+The Tender Service names users and departments on its 10 relayed events, and users alone on a restricted Tender.
+
 The LLM subsystem names the users the request that started the run named, as Tender sent them; the list is the same on every event of one run.
 
 ### 6.2 Tenant-wide tier
 
-Every routed event of a section whose `tenant_admins` is true is additionally written to `sse:events:broadcast:<tenant_id>` (§4) — one extra `XADD` per ingested envelope, independent of how many recipients it names. The `workflow` section reaches administrators, because they oversee every task. The `llm` section does not: generation progress, `SectionCompleted` above all, would reach every open administrator connection for every user's run, with nothing for an administrator to act on.
+Every routed event of a section whose `tenant_admins` is true is additionally written to `sse:events:broadcast:<tenant_id>` (§4) — one extra `XADD` per ingested envelope, independent of how many recipients it names. The `workflow` section reaches administrators, because they oversee every task, except for a Tender's instances: a Tender can be restricted to named people, administrators included, so `tenant_admins_except_subjects` holds `tender` and these events reach the people assigned to the step. The `tender` section does not reach administrators, for the same reason. The `llm` section does not either: generation progress, `SectionCompleted` above all, would reach every open administrator connection for every user's run, with nothing for an administrator to act on.
 
 **Eligibility.** A `GET /api/v1/stream` connection also live-tails this stream iff the ticket's `tenant_roles` includes `tenant_admin` or `tenant_owner` — the exact role names `execution_service`'s own `isAdmin()`/`requireAdmin()` gate on (`internal/adapter/inbound/http/handler/handler.go:20-24`), not a bare `"admin"` string, since this platform has no platform-level "admin" role at all (`x-tenant-roles` is fully open-ended, syntax-validated only).
 
@@ -597,6 +611,7 @@ Series whose labels form a closed set exist at zero from start-up, so rates and 
 | 20 | Every publisher names its readers in one `recipients` list of `{kind, id}`, and each service section says whether its events reach the tenant's administrators | The publisher knows who an event concerns, so the gateway reads one structure and maps no payload fields per event; one event can name several users and several departments; the LLM subsystem had already designed this shape with Tender. Administrators follow every workflow task, but a feed of every user's generation progress gives them nothing to act on, so the switch is per service. |
 | 21 | Each routing-file section names the callers allowed to post its events, checked against the mesh identity the sidecar sets | The mesh policy admits callers per route, not per event, and the route serves every publisher; without the binding, one service's consumer could post another service's events, for any tenant, including events that reach every administrator. The sidecar replaces any client-sent identity header, and the gateway reads only the element it appended. |
 | 22 | Payload fields a browser must not receive are listed per service in the routing file and removed for every tier | The dashboard shares one event with the services that need the fields, so the publisher cannot leave them out. The gateway keeps no per-role copy of an event: one stored form serves every reader, and an administrator reads a step's inputs from Execution's task read. |
+| 23 | A section may keep the events of named subject types from the tenant's administrators | A Tender can be restricted to named people. The publisher knows what its event is about and the section knows who oversees it, so one payload field decides and no second section or event type is needed |
 
 ---
 
@@ -609,7 +624,7 @@ Series whose labels form a closed set exist at zero from start-up, so rates and 
   - The `wf-workflow-dash-q` SNS subscription's filter policy on the `EventType` message attribute, scoped to exactly the 16 types of §3.1 (§3.2).
   - The real ingress idle-timeout, against which this document's 15-second heartbeat is provisional (§7, §11, §12).
   - Replica count and the HPA metric — this service scales on open-connection count, not request QPS (§10.2). The service's own drain on shutdown is designed in §10.2.
-- **Tender onboarding** (§1, §6) — joins as a section of the routing file once its event types and envelope `source` are defined, with `recipients` on every event meant for a browser; no code change. The event consumer needs a queue and topology routes before its events reach this service.
+- **Resolved 2026-12-17 — Tender onboarding** (§1, §6): the `tender` section routes the Tender Service's ten browser events (rev 1.26).
 - **LLM Ingestion events** (§1, §6) — whether Ingestion publishes events for a browser, under which `source`, and with `recipients`, is for the LLM subsystem to state.
 - **The LLM subsystem consumer's namespace** (§3.2) — the platform team sets it; the authorization policy and the NetworkPolicy carry a placeholder until then, and its calls are refused meanwhile.
 - **Broadcast connection-count impact is unmeasured** — a `tenant_admin` connection now live-tails N+1 (or more) Valkey Streams per open SSE connection instead of 1; the existing `sse:conncount` cap (§9.3, still counted per-connection, not per-stream-read) and the `XREAD` fan-in cost at scale haven't been load-tested against this.

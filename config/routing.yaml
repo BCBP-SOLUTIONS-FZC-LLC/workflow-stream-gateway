@@ -8,7 +8,8 @@
 # `callers` names the mesh identities (<namespace>/<service account>) allowed to
 # post the section's events; another caller is refused with 403.
 # `tenant_admins` says whether the service's events also reach the tenant's
-# administrators. The browser receives each event as `<service>.<type>`.
+# administrators, and `tenant_admins_except_subjects` the payload `subject_type`
+# values whose events do not. The browser receives each event as `<service>.<type>`.
 # `withheld_fields` names payload fields removed before an event is stored, so
 # they reach no browser, administrators' included.
 #
@@ -20,6 +21,7 @@ services:
     source: workflow-execution-svc
     callers: [workflow-app/workflow-events-consumer]
     tenant_admins: true
+    tenant_admins_except_subjects: [tender]
     withheld_fields: [resolved_inputs, output_mapping, mapped_outputs]
     events:
       - WorkflowTaskCreated
@@ -46,6 +48,22 @@ services:
     events:
       - NotificationCreated
       - NotificationRead
+  tender:
+    source: tender-service
+    callers: [workflow-app/workflow-events-consumer]
+    tenant_admins: false
+    withheld_fields: [contract_value, currency]
+    events:
+      - TenderDocumentIndexed
+      - TenderDocumentQuarantined
+      - TenderKeyInformationExtracted
+      - TenderKeyInformationReExtracted
+      - TenderSectionSubmitted
+      - TenderSectionReviewed
+      - TenderSectionReturned
+      - TenderSectionSourceRemoved
+      - TenderSubmissionIssued
+      - TenderSubmissionResponseReceived
   llm:
     source: llm-retrieval-generation
     callers: [llm-rag/llm-retrieval-generation]
