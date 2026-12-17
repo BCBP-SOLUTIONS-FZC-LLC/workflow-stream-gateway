@@ -146,3 +146,35 @@ func TestLoad_ReadsARecipientFieldAndRefusesABadOne(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "recipient_field")
 }
+
+func TestLoad_TheShippedFileWithholdsAutomaticStepsInputsAndOutputs(t *testing.T) {
+	table, err := Load(defaultFile)
+	require.NoError(t, err)
+
+	for _, eventType := range table.EventTypes("workflow") {
+		route, ok := table.Lookup("workflow-execution-svc", eventType)
+		require.True(t, ok)
+		assert.ElementsMatch(t, []string{"resolved_inputs", "output_mapping", "mapped_outputs"}, route.WithheldFields, eventType)
+	}
+}
+
+func TestLoad_TheShippedFileKeepsATendersEventsFromTheTenantAdmins(t *testing.T) {
+	table, err := Load(defaultFile)
+	require.NoError(t, err)
+
+	for _, eventType := range table.EventTypes("workflow") {
+		route, ok := table.Lookup("workflow-execution-svc", eventType)
+		require.True(t, ok)
+		assert.False(t, route.ReachesTenantAdmins("tender"), eventType)
+		assert.True(t, route.ReachesTenantAdmins(""), eventType)
+	}
+	require.Len(t, table.EventTypes("tender"), 10)
+	for _, eventType := range table.EventTypes("tender") {
+		route, ok := table.Lookup("tender-service", eventType)
+		require.True(t, ok)
+		assert.False(t, route.TenantAdmins, eventType)
+		assert.Empty(t, route.RecipientField, eventType)
+		assert.True(t, route.Admits("workflow-app/workflow-events-consumer"), eventType)
+		assert.ElementsMatch(t, []string{"contract_value", "currency"}, route.WithheldFields, eventType)
+	}
+}

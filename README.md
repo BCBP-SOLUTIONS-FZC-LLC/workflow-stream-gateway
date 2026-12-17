@@ -3,7 +3,7 @@
 Real-time dashboard push for the BCBP Workflow Engine: it projects the Execution Service's task and instance events to the browser as Server-Sent Events, so a dashboard reflects state changes without polling.
 
 **Repository:** `github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway`  
-**Module:** Go 1.26.10 · private module · a containerised microservice not yet deployed to any live environment
+**Module:** Go 1.27.5 · private module · a containerised microservice not yet deployed to any live environment
 
 ---
 
@@ -96,7 +96,7 @@ A malformed number or duration fails startup rather than falling back to the def
 
 ### Routing file
 
-[config/routing.yaml](config/routing.yaml) decides which events are rendered and to whom: one section per publishing service, matched by the envelope `source`, each with its `callers` (the mesh identities, `<namespace>/<service account>`, allowed to post its events; another caller gets 403), `tenant_admins` (whether its events also reach the tenant's administrators) and its event types. Every routed payload names its readers in a required `recipients` list of `{kind, id}`, `kind` `user` or `department` and `id` a lower-case UUID; another shape is refused with 400. A pair of source and type it does not list is acknowledged with 200 and ignored. The browser receives each event as `<service>.<type>`, for example `workflow.WorkflowTaskCreated`. The image does not contain the file: mount it and set `ROUTING_CONFIG_PATH`, as the chart, docker compose and the smoke test do. The file is read at start-up and a missing or malformed one fails startup; the chart carries the same content as its `routing` values (a test checks they match) and rolls the pods when it changes.
+[config/routing.yaml](config/routing.yaml) decides which events are rendered and to whom: one section per publishing service, matched by the envelope `source`, each with its `callers` (the mesh identities, `<namespace>/<service account>`, allowed to post its events; another caller gets 403), `tenant_admins` (whether its events also reach the tenant's administrators) and its event types. `tenant_admins_except_subjects` lists payload `subject_type` values whose events skip the administrators; the workflow section lists `tender`, so a Tender's workflow events reach only the people they name. `withheld_fields` lists payload fields removed before an event is stored, so no browser receives them; the workflow section withholds the inputs and outputs of automatic steps (`resolved_inputs`, `output_mapping`, `mapped_outputs`). Every routed payload names its readers in a required `recipients` list of `{kind, id}`, `kind` `user` or `department` and `id` a lower-case UUID; another shape is refused with 400. A pair of source and type it does not list is acknowledged with 200 and ignored. The browser receives each event as `<service>.<type>`, for example `workflow.WorkflowTaskCreated`. The image does not contain the file: mount it and set `ROUTING_CONFIG_PATH`, as the chart, docker compose and the smoke test do. The file is read at start-up and a missing or malformed one fails startup; the chart carries the same content as its `routing` values (a test checks they match) and rolls the pods when it changes.
 
 To add a publishing service, add a section with its `source`, `callers`, `tenant_admins` and events to both files, and document its messages in `api/asyncapi.yaml`. Its consumer then needs a caller entry in the chart's `authorizationPolicy.internalRoutes` and, from another namespace, `networkPolicy.otherNamespaceCallers`; a service that uses the shared Workflow-Events Consumer needs its queue and routes in that consumer's topology instead.
 
@@ -192,7 +192,7 @@ Every series carries `domain` (`workflow`), `service` (`workflow-stream-gateway`
 
 ## CI
 
-Pull requests and pushes run `ci.yml`: a `ci-gate` job decides whether to skip (a draft, a change to documentation only, or the `skip-ci` label), then `validate-quality` and `validate-test`, an image job that lints the Dockerfile and builds the image, a Trivy scan for fixable HIGH and CRITICAL findings, and a smoke test (`make smoke-test`) that runs the image against Valkey, mints a ticket, opens a stream and checks that an ingested event reaches it. A skipped run still reports every required check as skipped, so nothing is left waiting, and marking a draft ready starts CI. `changelog-check.yml` requires a CHANGELOG entry on pull requests that touch code or contracts.
+Pull requests and pushes run `ci.yml`: a draft or a pull request with the `skip-ci` label skips every job. It runs `validate-quality`, `validate-test` and `validate-dependencies` (the OWASP Dependency-Check scan of `go.mod`, failing at CVSS 7; suppressions only in `config/dependency-check-suppressions.xml`), an image job that lints the Dockerfile and builds the image, a Trivy scan for fixable HIGH and CRITICAL findings, and a smoke test (`make smoke-test`) that runs the image against Valkey, mints a ticket, opens a stream and checks that an ingested event reaches it. A skipped run still reports every required check as skipped, so nothing is left waiting, and marking a draft ready starts CI. `validate-quality` requires a CHANGELOG entry on pull requests that touch code or contracts.
 
 ## Versioning and releases
 

@@ -32,5 +32,5 @@ Tags are never cut inside a pull request.
 
 | Release | Go | `platform-gincommon` | `platform-events` | Valkey |
 | --- | --- | --- | --- | --- |
-| `v0.2.0` | 1.26.11 | v2.8.0 | v2.4.0 | 9.2 |
+| `v0.2.0` | 1.27.5 | v2.10.2 | v2.5.0 | 9.2 |
 | `v0.1.1` | 1.26.11 | v1.6.0 | v2.2.1 | 8 |

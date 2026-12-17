@@ -49,7 +49,7 @@ Include:
 
 ## Dependency Vulnerabilities
 
-Dependencies are scanned by `govulncheck` on every CI run and by Dependabot weekly. If you find a vulnerable transitive dependency, please report it via the advisory process above rather than opening a public issue.
+Dependencies are scanned by `govulncheck` and OWASP Dependency-Check on every CI run and by Dependabot weekly. If you find a vulnerable transitive dependency, please report it via the advisory process above rather than opening a public issue.
 
 ## Trust Model
 

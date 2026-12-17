@@ -22,6 +22,10 @@ type ServiceRoutes struct {
 	Events       []string `yaml:"events"`
 	// RecipientField names a payload field holding the one user the event is for. Unset, the payload's `recipients` list names the readers.
 	RecipientField string `yaml:"recipient_field"`
+	// WithheldFields names payload fields removed before an event is stored, for every reader (LLD §6).
+	WithheldFields []string `yaml:"withheld_fields"`
+	// TenantAdminsExceptSubjects lists the payload `subject_type` values whose events do not reach the administrators (LLD §6.2).
+	TenantAdminsExceptSubjects []string `yaml:"tenant_admins_except_subjects"`
 }
 
 type Route struct {
@@ -29,8 +33,14 @@ type Route struct {
 	EventType    string
 	TenantAdmins bool
 	Callers      []string
-	// RecipientField: see ServiceRoutes.
-	RecipientField string
+	// RecipientField, WithheldFields and TenantAdminsExceptSubjects: see ServiceRoutes.
+	RecipientField             string
+	WithheldFields             []string
+	TenantAdminsExceptSubjects []string
+}
+
+func (r Route) ReachesTenantAdmins(subjectType string) bool {
+	return r.TenantAdmins && !slices.Contains(r.TenantAdminsExceptSubjects, subjectType)
 }
 
 func (r Route) Admits(caller string) bool {
@@ -83,7 +93,7 @@ type RoutingTable struct {
 
 var serviceNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
-var recipientFieldPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+var payloadFieldPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 var eventTypePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]*$`)
 
@@ -116,6 +126,9 @@ func NewRoutingTable(f RoutingFile) (*RoutingTable, error) {
 				TenantAdmins:   *svc.TenantAdmins,
 				Callers:        append([]string(nil), svc.Callers...),
 				RecipientField: svc.RecipientField,
+				WithheldFields: append([]string(nil), svc.WithheldFields...),
+
+				TenantAdminsExceptSubjects: append([]string(nil), svc.TenantAdminsExceptSubjects...),
 			}
 			t.services[name] = append(t.services[name], eventType)
 		}
@@ -140,11 +153,51 @@ func checkService(name string, svc ServiceRoutes, sources map[string]string) err
 	if svc.TenantAdmins == nil {
 		return fmt.Errorf("service %q: tenant_admins is required", name)
 	}
-	if svc.RecipientField != "" && !recipientFieldPattern.MatchString(svc.RecipientField) {
+	if svc.RecipientField != "" && !payloadFieldPattern.MatchString(svc.RecipientField) {
 		return fmt.Errorf("service %q: recipient_field %q must be a lower-case snake_case field name", name, svc.RecipientField)
+	}
+	if err := checkWithheldFields(name, svc); err != nil {
+		return err
+	}
+	if err := checkExceptSubjects(name, svc); err != nil {
+		return err
 	}
 	if len(svc.Events) == 0 {
 		return fmt.Errorf("service %q: at least one event is required", name)
+	}
+	return nil
+}
+
+func checkExceptSubjects(service string, svc ServiceRoutes) error {
+	if len(svc.TenantAdminsExceptSubjects) > 0 && !*svc.TenantAdmins {
+		return fmt.Errorf("service %q: tenant_admins_except_subjects needs tenant_admins to be true", service)
+	}
+	seen := map[string]bool{}
+	for _, subject := range svc.TenantAdminsExceptSubjects {
+		if !payloadFieldPattern.MatchString(subject) {
+			return fmt.Errorf("service %q: tenant_admins_except_subjects entry %q must be lower-case snake_case", service, subject)
+		}
+		if seen[subject] {
+			return fmt.Errorf("service %q: tenant_admins_except_subjects entry %q is listed twice", service, subject)
+		}
+		seen[subject] = true
+	}
+	return nil
+}
+
+func checkWithheldFields(service string, svc ServiceRoutes) error {
+	seen := map[string]bool{}
+	for _, field := range svc.WithheldFields {
+		if !payloadFieldPattern.MatchString(field) {
+			return fmt.Errorf("service %q: withheld_fields entry %q must be a lower-case snake_case field name", service, field)
+		}
+		if field == "recipients" || field == svc.RecipientField {
+			return fmt.Errorf("service %q: withheld_fields entry %q names the readers and cannot be withheld", service, field)
+		}
+		if seen[field] {
+			return fmt.Errorf("service %q: withheld_fields entry %q is listed twice", service, field)
+		}
+		seen[field] = true
 	}
 	return nil
 }

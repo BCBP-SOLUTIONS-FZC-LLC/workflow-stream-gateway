@@ -80,6 +80,26 @@ func TestEventsHandler_Ingest_GlueFramedDataIsDecodedBeforeFanOut(t *testing.T) 
 	}
 }
 
+func TestEventsHandler_Ingest_GlueFramedWithheldFieldsAreNotStored(t *testing.T) {
+	store := &recordingEventStore{}
+	r, _ := newEventsTestRouter(t, store)
+	data := `{"task_id":"t-1","resolved_inputs":{"to":"a@example.com"},"recipients":[{"kind":"user","id":"00000000-0000-4000-8000-0000000000a1"}]}`
+
+	rec := postEvent(r, glueEnvelope(t, b64(glueFrame(0x03, 0x00, data))))
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Len(t, store.envelopes, 2)
+	for _, raw := range store.envelopes {
+		var stored struct {
+			ID   string          `json:"id"`
+			Data json.RawMessage `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &stored))
+		assert.NotEmpty(t, stored.ID)
+		assert.JSONEq(t, taskCreatedData, string(stored.Data))
+	}
+}
+
 func TestEventsHandler_Ingest_PlainEnvelopeIsStoredUnchanged(t *testing.T) {
 	store := &recordingEventStore{}
 	r, _ := newEventsTestRouter(t, store)

@@ -229,3 +229,116 @@ func TestNewRoutingTable_RecipientFieldMustBeSnakeCase(t *testing.T) {
 	}})
 	assert.ErrorContains(t, err, "recipient_field")
 }
+
+func TestFanoutService_Ingest_WithheldFieldsReachNoTier(t *testing.T) {
+	const user, department = "00000000-0000-4000-8000-0000000000a2", "00000000-0000-4000-8000-0000000000d0"
+	names := string(recipients(users(user), dept(department)))
+	payload := strings.TrimSuffix(names, "}") + `,"task_id":"t-1","count":12345678901234567890,"resolved_inputs":{"to":"a@example.com"},"output_mapping":[],"mapped_outputs":{"mail_id":"secret"}}`
+	raw := `{"id":"e-1","type":"WorkflowTaskCompleted","data":` + payload + `}`
+	store := &fakeEventStore{}
+
+	_, err := NewFanoutService(store, workflowTable(t), CallerCheckOff).Ingest(context.Background(), IngestInput{
+		Source: workflowSource, EventType: "WorkflowTaskCompleted", TenantID: "00000000-0000-4000-8000-0000000000a1",
+		Payload: []byte(payload), RawEnvelope: []byte(raw),
+	})
+
+	require.NoError(t, err)
+	require.Len(t, store.appended, 1)
+	require.Len(t, store.broadcast, 1)
+	require.Len(t, store.department, 1)
+	want := `{"id":"e-1","type":"WorkflowTaskCompleted","data":` + strings.TrimSuffix(names, "}") + `,"task_id":"t-1","count":12345678901234567890}}`
+	for tier, got := range map[string][]byte{
+		"user": store.appended[0].rawEnvelope, "administrators": store.broadcast[0].rawEnvelope, "department": store.department[0].rawEnvelope,
+	} {
+		assert.JSONEq(t, want, string(got), tier)
+		assert.Contains(t, string(got), "12345678901234567890", "a large number keeps its digits")
+	}
+}
+
+func TestFanoutService_Ingest_AnEventWithoutWithheldFieldsIsStoredByteForByte(t *testing.T) {
+	payload := recipients(users("00000000-0000-4000-8000-0000000000a2"))
+	raw := []byte(`{ "type":"WorkflowTaskCompleted",  "data":` + string(payload) + ` }`)
+	store := &fakeEventStore{}
+
+	_, err := NewFanoutService(store, workflowTable(t), CallerCheckOff).Ingest(context.Background(), IngestInput{
+		Source: workflowSource, EventType: "WorkflowTaskCompleted", TenantID: "00000000-0000-4000-8000-0000000000a1",
+		Payload: payload, RawEnvelope: raw,
+	})
+
+	require.NoError(t, err)
+	require.Len(t, store.appended, 1)
+	assert.Equal(t, string(raw), string(store.appended[0].rawEnvelope))
+}
+
+func TestFanoutService_Ingest_AWithheldFieldInAnUnreadableEnvelopeIsRefused(t *testing.T) {
+	payload := []byte(`{"recipients":[],"mapped_outputs":{}}`)
+	for _, raw := range []string{`not json`, `null`} {
+		store := &fakeEventStore{}
+
+		_, err := NewFanoutService(store, workflowTable(t), CallerCheckOff).Ingest(context.Background(), IngestInput{
+			Source: workflowSource, EventType: "WorkflowTaskCompleted", TenantID: "00000000-0000-4000-8000-0000000000a1",
+			Payload: payload, RawEnvelope: []byte(raw),
+		})
+
+		assert.ErrorIs(t, err, ErrInvalidPayload, raw)
+		assert.Zero(t, store.calls, raw)
+	}
+}
+
+func TestNewRoutingTable_WithheldFieldsAreCheckedAgainstTheFieldsTheGatewayReads(t *testing.T) {
+	no := false
+	for name, tc := range map[string]struct {
+		withheld       []string
+		recipientField string
+		want           string
+	}{
+		"not snake case":           {[]string{"Mapped-Outputs"}, "", "withheld_fields"},
+		"listed twice":             {[]string{"a", "a"}, "", "listed twice"},
+		"the recipients list":      {[]string{"recipients"}, "", "names the readers"},
+		"the recipient field used": {[]string{"user_id"}, "user_id", "names the readers"},
+	} {
+		_, err := domain.NewRoutingTable(domain.RoutingFile{Version: 1, Services: map[string]domain.ServiceRoutes{
+			"n": {Source: "s", Callers: []string{workflowCaller}, TenantAdmins: &no, RecipientField: tc.recipientField, WithheldFields: tc.withheld, Events: []string{"E"}},
+		}})
+		assert.ErrorContains(t, err, tc.want, name)
+	}
+}
+
+func TestFanoutService_Ingest_AnExceptedSubjectsEventSkipsTheTenantAdmins(t *testing.T) {
+	yes := true
+	table, err := domain.NewRoutingTable(domain.RoutingFile{Version: 1, Services: map[string]domain.ServiceRoutes{
+		"workflow": {
+			Source: workflowSource, Callers: []string{workflowCaller}, TenantAdmins: &yes,
+			TenantAdminsExceptSubjects: []string{"tender"}, Events: []string{eventTaskCreated},
+		},
+	}})
+	require.NoError(t, err)
+	list := `"recipients":[{"kind":"user","id":"` + uuidA + `"}]`
+
+	for name, tc := range map[string]struct {
+		payload   string
+		broadcast int
+		err       error
+	}{
+		"excepted":                     {`{"subject_type":"tender",` + list + `}`, 0, nil},
+		"another subject":              {`{"subject_type":"project",` + list + `}`, 1, nil},
+		"no subject type":              {`{` + list + `}`, 1, nil},
+		"null subject type":            {`{"subject_type":null,` + list + `}`, 1, nil},
+		"a subject type of wrong type": {`{"subject_type":["tender"],` + list + `}`, 0, ErrInvalidPayload},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := &fakeEventStore{}
+
+			_, err := NewFanoutService(store, table, CallerCheckOff).Ingest(context.Background(),
+				IngestInput{Source: workflowSource, EventType: eventTaskCreated, TenantID: uuidA, Payload: []byte(tc.payload)})
+
+			require.ErrorIs(t, err, tc.err)
+			assert.Len(t, store.broadcast, tc.broadcast)
+			if tc.err == nil {
+				assert.Len(t, store.appended, 1)
+			} else {
+				assert.Zero(t, store.calls)
+			}
+		})
+	}
+}

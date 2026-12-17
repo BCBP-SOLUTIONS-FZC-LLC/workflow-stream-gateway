@@ -5,7 +5,7 @@ info:
   description: >
     Inbound only. Each publishing service's event consumer forwards its events,
     unchanged, to POST /api/v1/internal/events: the shared Workflow-Events Consumer
-    for the Workflow Execution Service and for Notification's events, and the LLM
+    for the Workflow Execution Service, for Notification's events and for the Tender Service's, and the LLM
     subsystem's own consumer for its generation events. Which events are rendered comes from the routing file
     (config/routing.yaml), keyed by the envelope source, then the event type; the
     channels below are its sections. Each section names the mesh identities allowed
@@ -15,9 +15,14 @@ info:
     user's streams in the envelope's tenant, a `department` entry reaches the
     streams whose ticket carries that department. A section that sets
     recipient_field (the notification section, `user_id`) names its one user in that
-    payload field instead. A service whose section sets
+    payload field instead. A section's withheld_fields (the workflow section:
+    resolved_inputs, output_mapping and mapped_outputs, the inputs and outputs of
+    automatic steps; the tender section: contract_value and currency) are removed from the payload before any browser receives the
+    event. A service whose section sets
     tenant_admins also reaches the tenant's administrators (the workflow section
-    does, the llm section does not). Payload schemas are owned and registered by
+    does, the llm and tender sections do not), except for the events whose payload
+    subject_type the section's tenant_admins_except_subjects lists: a Tender's workflow
+    events reach the people they name and no administrator. Payload schemas are owned and registered by
     the producing service; only the fields this service reads are stated here.
     Each event reaches the browser as the SSE event `<service>.<type>`, for example
     `workflow.WorkflowTaskCreated` or `llm.GenerationProgressed`. This service
@@ -83,6 +88,28 @@ channels:
     messages:
       NotificationCreated: { $ref: '#/components/messages/NotificationCreated' }
       NotificationRead: { $ref: '#/components/messages/NotificationRead' }
+  tender/gateway:
+    address: tender-gateway-q
+    description: >
+      Section tender (source tender-service). Consumed off the tender-gateway-q
+      queue, which the Workflow-Events Consumer reads on the Tender Service's
+      tender.events topic, and forwarded over HTTP by it.
+    bindings:
+      sqs:
+        queue:
+          name: tender-gateway-q
+          fifoQueue: false
+    messages:
+      TenderDocumentIndexed: { $ref: '#/components/messages/TenderDocumentIndexed' }
+      TenderDocumentQuarantined: { $ref: '#/components/messages/TenderDocumentQuarantined' }
+      TenderKeyInformationExtracted: { $ref: '#/components/messages/TenderKeyInformationExtracted' }
+      TenderKeyInformationReExtracted: { $ref: '#/components/messages/TenderKeyInformationReExtracted' }
+      TenderSectionSubmitted: { $ref: '#/components/messages/TenderSectionSubmitted' }
+      TenderSectionReviewed: { $ref: '#/components/messages/TenderSectionReviewed' }
+      TenderSectionReturned: { $ref: '#/components/messages/TenderSectionReturned' }
+      TenderSectionSourceRemoved: { $ref: '#/components/messages/TenderSectionSourceRemoved' }
+      TenderSubmissionIssued: { $ref: '#/components/messages/TenderSubmissionIssued' }
+      TenderSubmissionResponseReceived: { $ref: '#/components/messages/TenderSubmissionResponseReceived' }
 
 operations:
   receiveWorkflowEvents:
@@ -111,103 +138,111 @@ operations:
       names. The section never reaches tenant administrators, and the payload
       carries no `recipients` list. 2xx means handled, 400 means malformed (not
       retried), 502 means a transient Valkey failure (retried).
+  receiveTenderEvents:
+    action: receive
+    channel: { $ref: '#/channels/tender~1gateway' }
+    description: >
+      Each event is appended to the Valkey Stream of every recipient it names. The
+      section never reaches tenant administrators. 2xx means handled, 400 means
+      malformed (not retried), 502 means a transient Valkey failure (retried). A
+      redelivery appends a duplicate entry, which clients tolerate by the envelope id.
 
 components:
   messages:
     WorkflowTaskCreated:
       name: WorkflowTaskCreated
       x-lifecycle: { status: active }
-      description: A task event. The Workflow Execution Service names the task's assignees as users and its department.
+      description: A task event. The Workflow Execution Service names the task's assignees as users and its department, and the assignees alone for a Tender's instance.
       x-schema-owner: workflow-execution-service
       payload: { $ref: '#/components/schemas/RoutedPayload' }
     WorkflowTaskClaimed:
       name: WorkflowTaskClaimed
       x-lifecycle: { status: active }
-      description: A task event. The Workflow Execution Service names the task's assignees as users and its department.
+      description: A task event. The Workflow Execution Service names the task's assignees as users and its department, and the assignees alone for a Tender's instance.
       x-schema-owner: workflow-execution-service
       payload: { $ref: '#/components/schemas/RoutedPayload' }
     WorkflowTaskCompleted:
       name: WorkflowTaskCompleted
       x-lifecycle: { status: active }
-      description: A task event. The Workflow Execution Service names the task's assignees as users and its department.
+      description: A task event. The Workflow Execution Service names the task's assignees as users and its department, and the assignees alone for a Tender's instance.
       x-schema-owner: workflow-execution-service
       payload: { $ref: '#/components/schemas/RoutedPayload' }
     WorkflowTaskDeferred:
       name: WorkflowTaskDeferred
       x-lifecycle: { status: active }
-      description: A task event. The Workflow Execution Service names the task's assignees as users and its department.
+      description: A task event. The Workflow Execution Service names the task's assignees as users and its department, and the assignees alone for a Tender's instance.
       x-schema-owner: workflow-execution-service
       payload: { $ref: '#/components/schemas/RoutedPayload' }
     WorkflowTaskReassigned:
       name: WorkflowTaskReassigned
       x-lifecycle: { status: active }
-      description: A reassignment. The Workflow Execution Service names the previous assignee (when there was one) and the new one as users, and the task's department.
+      description: A reassignment. The Workflow Execution Service names the previous assignee (when there was one) and the new one as users, and the task's department, which it leaves out for a Tender's instance.
       x-schema-owner: workflow-execution-service
       payload: { $ref: '#/components/schemas/RoutedPayload' }
     WorkflowTaskSuperseded:
       name: WorkflowTaskSuperseded
       x-lifecycle: { status: active }
-      description: A task event. The Workflow Execution Service names the task's assignees as users and its department.
+      description: A task event. The Workflow Execution Service names the task's assignees as users and its department, and the assignees alone for a Tender's instance.
       x-schema-owner: workflow-execution-service
       payload: { $ref: '#/components/schemas/RoutedPayload' }
     WorkflowTaskFailed:
       name: WorkflowTaskFailed
       x-lifecycle: { status: active }
-      description: A task event. The Workflow Execution Service names the task's assignees as users and its department.
+      description: A task event. The Workflow Execution Service names the task's assignees as users and its department, and the assignees alone for a Tender's instance.
       x-schema-owner: workflow-execution-service
       payload: { $ref: '#/components/schemas/RoutedPayload' }
     WorkflowTaskSlaWarning:
       name: WorkflowTaskSlaWarning
       x-lifecycle: { status: active }
-      description: A task event. The Workflow Execution Service names the task's assignees as users and its department.
+      description: A task event. The Workflow Execution Service names the task's assignees as users and its department, and the assignees alone for a Tender's instance.
       x-schema-owner: workflow-execution-service
       payload: { $ref: '#/components/schemas/RoutedPayload' }
     WorkflowTaskSlaBreached:
       name: WorkflowTaskSlaBreached
       x-lifecycle: { status: active }
-      description: A task event. The Workflow Execution Service names the task's assignees as users and its department.
+      description: A task event. The Workflow Execution Service names the task's assignees as users and its department, and the assignees alone for a Tender's instance.
       x-schema-owner: workflow-execution-service
       payload: { $ref: '#/components/schemas/RoutedPayload' }
     WorkflowInstancePaused:
       name: WorkflowInstancePaused
       x-lifecycle: { status: active }
-      description: An instance event. The Workflow Execution Service names the user who started the instance.
+      description: An instance event. The Workflow Execution Service names the user who started the instance, and no one for a Tender's instance.
       x-schema-owner: workflow-execution-service
       payload: { $ref: '#/components/schemas/RoutedPayload' }
     WorkflowInstanceResumed:
       name: WorkflowInstanceResumed
       x-lifecycle: { status: active }
-      description: An instance event. The Workflow Execution Service names the user who started the instance.
+      description: An instance event. The Workflow Execution Service names the user who started the instance, and no one for a Tender's instance.
       x-schema-owner: workflow-execution-service
       payload: { $ref: '#/components/schemas/RoutedPayload' }
     WorkflowInstanceCancelled:
       name: WorkflowInstanceCancelled
       x-lifecycle: { status: active }
-      description: An instance event. The Workflow Execution Service names the user who started the instance.
+      description: An instance event. The Workflow Execution Service names the user who started the instance, and no one for a Tender's instance.
       x-schema-owner: workflow-execution-service
       payload: { $ref: '#/components/schemas/RoutedPayload' }
     WorkflowInstanceTerminated:
       name: WorkflowInstanceTerminated
       x-lifecycle: { status: active }
-      description: An instance event. The Workflow Execution Service names the user who started the instance.
+      description: An instance event. The Workflow Execution Service names the user who started the instance, and no one for a Tender's instance.
       x-schema-owner: workflow-execution-service
       payload: { $ref: '#/components/schemas/RoutedPayload' }
     WorkflowInstanceDegraded:
       name: WorkflowInstanceDegraded
       x-lifecycle: { status: active }
-      description: An instance event. The Workflow Execution Service names the user who started the instance.
+      description: An instance event. The Workflow Execution Service names the user who started the instance, and no one for a Tender's instance.
       x-schema-owner: workflow-execution-service
       payload: { $ref: '#/components/schemas/RoutedPayload' }
     WorkflowInstanceFailed:
       name: WorkflowInstanceFailed
       x-lifecycle: { status: active }
-      description: An instance event. The Workflow Execution Service names the user who started the instance.
+      description: An instance event. The Workflow Execution Service names the user who started the instance, and no one for a Tender's instance.
       x-schema-owner: workflow-execution-service
       payload: { $ref: '#/components/schemas/RoutedPayload' }
     WorkflowInstanceFinished:
       name: WorkflowInstanceFinished
       x-lifecycle: { status: active }
-      description: An instance event. The Workflow Execution Service names the user who started the instance.
+      description: An instance event. The Workflow Execution Service names the user who started the instance, and no one for a Tender's instance.
       x-schema-owner: workflow-execution-service
       payload: { $ref: '#/components/schemas/RoutedPayload' }
     NotificationCreated:
@@ -222,6 +257,66 @@ components:
       description: A user marked notifications read. It keeps the badge in step across the user's tabs and devices.
       x-schema-owner: notification
       payload: { $ref: '#/components/schemas/UserAddressedPayload' }
+    TenderDocumentIndexed:
+      name: TenderDocumentIndexed
+      x-lifecycle: { status: active }
+      description: A document version became searchable. The Tender Service names users and departments, and users alone on a restricted Tender.
+      x-schema-owner: tender-service
+      payload: { $ref: '#/components/schemas/RoutedPayload' }
+    TenderDocumentQuarantined:
+      name: TenderDocumentQuarantined
+      x-lifecycle: { status: active }
+      description: Ingestion quarantined a document version. The Tender Service names users and departments, and users alone on a restricted Tender.
+      x-schema-owner: tender-service
+      payload: { $ref: '#/components/schemas/RoutedPayload' }
+    TenderKeyInformationExtracted:
+      name: TenderKeyInformationExtracted
+      x-lifecycle: { status: active }
+      description: The Tender's first Key Tender Information version was recorded. The Tender Service names users and departments, and users alone on a restricted Tender.
+      x-schema-owner: tender-service
+      payload: { $ref: '#/components/schemas/RoutedPayload' }
+    TenderKeyInformationReExtracted:
+      name: TenderKeyInformationReExtracted
+      x-lifecycle: { status: active }
+      description: A later Key Tender Information version was recorded. The Tender Service names users and departments, and users alone on a restricted Tender.
+      x-schema-owner: tender-service
+      payload: { $ref: '#/components/schemas/RoutedPayload' }
+    TenderSectionSubmitted:
+      name: TenderSectionSubmitted
+      x-lifecycle: { status: active }
+      description: A Section version was submitted for review. The Tender Service names users and departments, and users alone on a restricted Tender.
+      x-schema-owner: tender-service
+      payload: { $ref: '#/components/schemas/RoutedPayload' }
+    TenderSectionReviewed:
+      name: TenderSectionReviewed
+      x-lifecycle: { status: active }
+      description: A review tier passed a Section version. The Tender Service names users and departments, and users alone on a restricted Tender.
+      x-schema-owner: tender-service
+      payload: { $ref: '#/components/schemas/RoutedPayload' }
+    TenderSectionReturned:
+      name: TenderSectionReturned
+      x-lifecycle: { status: active }
+      description: A review tier sent a Section back. The Tender Service names users and departments, and users alone on a restricted Tender.
+      x-schema-owner: tender-service
+      payload: { $ref: '#/components/schemas/RoutedPayload' }
+    TenderSectionSourceRemoved:
+      name: TenderSectionSourceRemoved
+      x-lifecycle: { status: active }
+      description: A document version that a Section cites was removed. The Tender Service names users and departments, and users alone on a restricted Tender.
+      x-schema-owner: tender-service
+      payload: { $ref: '#/components/schemas/RoutedPayload' }
+    TenderSubmissionIssued:
+      name: TenderSubmissionIssued
+      x-lifecycle: { status: active }
+      description: A Submission was recorded as sent. The Tender Service names users and departments, and users alone on a restricted Tender.
+      x-schema-owner: tender-service
+      payload: { $ref: '#/components/schemas/RoutedPayload' }
+    TenderSubmissionResponseReceived:
+      name: TenderSubmissionResponseReceived
+      x-lifecycle: { status: active }
+      description: The answer to a Submission was recorded. The gateway removes its contract_value and currency. The Tender Service names users and departments, and users alone on a restricted Tender.
+      x-schema-owner: tender-service
+      payload: { $ref: '#/components/schemas/RoutedPayload' }
     GenerationStarted:
       name: GenerationStarted
       x-lifecycle: { status: active }

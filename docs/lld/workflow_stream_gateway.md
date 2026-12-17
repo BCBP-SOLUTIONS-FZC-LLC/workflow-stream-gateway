@@ -10,8 +10,8 @@
 | Service | Workflow Stream Gateway (`workflow-stream-gateway`) |
 | Supersedes | `dashboard_stream_gateway.md` (proposal, rev 1.2) — see that document's own superseded banner |
 | Subsystem | Workflow Engine — real-time dashboard push |
-| Version | 1.24 |
-| Date | 2026-12-05 |
+| Version | 1.26 |
+| Date | 2026-12-17 |
 | Status | Approved |
 | Audience | Workflow Engine team, platform/infra |
 | Owner database | None — Valkey only (stateless service) |
@@ -45,6 +45,8 @@
 | 1.22 | 2026-12-02 | **Every error is the platform's shared RFC 9457 problem** (§3.2, §5.4, §10.4, §11, §13). The body is `{type, title, status, detail, instance, traceId, errorCode, tenantId?, timestamp, validationErrors?}`; the service's own body with `code`, `trace_id` and `request_id`, and the library's older flat envelope, are gone. Codes are upper case: library codes use the platform types, and `INVALID_PAYLOAD`, `CONNECTION_CAP_EXCEEDED` and `INGEST_FAILED` are Stream Gateway types. Statuses are unchanged. An ingest body that cannot be bound as an envelope is `400 VALIDATION_FAILED` with a fixed detail; no refusal repeats a parser's message. A failed readiness check answers the library's `503` problem. The metric linter now also fails on a deprecated metric name and checks the chart's alert rules; the breaking-change check of the OpenAPI reports and no longer fails the build; source scans keep the service off any database and its events on `platform-events`. |
 | 1.23 | 2026-12-05 | **The internal route's caller roles are configured, and the LLM subsystem's consumer is admitted** (§3.2, §6, §12). `/api/v1/internal/events` admits a request whose `x-tenant-roles` holds any role of the configured list, `iam-system` and `llm-system` by default; another role is refused with `401`. The LLM subsystem's consumer is bound to the namespace `llm-rag` in the routing file, the network policy and the authorization policy. |
 | 1.24 | 2026-12-05 | **Notification events reach the browser** (§6; Notification hand-off C-WF-2). A routing section may set `recipient_field`, naming the payload field of the one user an event is for, and the `notification` section (source `notification-svc`, fed by the Workflow-Events Consumer's `notification-workflow-q`) carries `NotificationCreated` and `NotificationRead` to that user alone, never to tenant administrators. |
+| 1.25 | 2026-12-16 | **Automatic steps' inputs and outputs do not reach the browser** (§1, §3.2, §6, §7, Appendix A decisions 6 and 22). A routing section may list `withheld_fields`, payload fields removed before the event is written to any tier. The `workflow` section withholds `resolved_inputs`, `output_mapping` and `mapped_outputs`, which the event bus carries for the connector worker and the Tender Service. |
+| 1.26 | 2026-12-17 | **The Tender Service's events reach the browser, and a Tender's workflow events reach the step's holders only** (§1, §6, §6.1, §6.2, Appendix A decision 23, Appendix B). The `tender` section (source `tender-service`, fed by the Workflow-Events Consumer's `tender-gateway-q`) carries ten events to the readers they name, never to tenant administrators, and withholds `contract_value` and `currency`. A section may list `tenant_admins_except_subjects`; the `workflow` section lists `tender`. |
 
 ---
 
@@ -73,11 +75,11 @@
 
 The Workflow Stream Gateway projects Execution Service's outbound domain events to the browser in near-real-time over Server-Sent Events (SSE), so a tenant's dashboard reflects task/instance state changes without polling. It is a standalone service — not part of Execution Service, Definition Service, or the retired "Management Service" concept (`workflow_management_service.md`, retired 2026-08-21) — because its scaling axis (open SSE connection count) is unrelated to either of those services' own scaling axes, and it was never dependent on any of Management Service's other three (now-dissolved) responsibilities.
 
-It relays domain events verbatim — no aggregation, no enrichment, no diffing. The frontend's own reducer folds each event into local state; UUID→display-name enrichment is the frontend's own concern (composing IAM's `/users:batch`/`/departments` directly), unchanged by anything in this document.
+It relays domain events as published, except the payload fields the routing file withholds (§6) — no aggregation, no enrichment, no diffing. The frontend's own reducer folds each event into local state; UUID→display-name enrichment is the frontend's own concern (composing IAM's `/users:batch`/`/departments` directly), unchanged by anything in this document.
 
 **In scope:** consuming Execution's outbound event stream (via `event_consumer`, §3) and the LLM subsystem's generation events (via its own consumer, §3), fan-out routing to the correct browser connections — personal, tenant-wide, and per-department (§6) — the SSE connection/ticket-auth lifecycle (§5, §9), and reconnection/backfill (§8).
 
-**Out of scope:** the event types themselves, which their publishers own. Tender, and LLM Ingestion, join as sections of the routing file (§6) once their event types are defined, tracked in Appendix B.
+**Out of scope:** the event types themselves, which their publishers own. LLM Ingestion joins as a section of the routing file (§6) once its event types are defined, tracked in Appendix B.
 
 ---
 
@@ -220,7 +222,7 @@ Identical contract shape to Execution Service's and Definition Service's own `/i
 - **Request body.** One `events.Envelope[json.RawMessage]` (`platform-events/v2/pkg/events`, the exact 13-field shape specified in §7 below), forwarded verbatim by the publisher's consumer.
 - **Handler behavior.**
   1. Decode the envelope. A malformed body (unparseable JSON, or missing any of `id`/`type`/`source`/`time` — the envelope validation of `platform-events`) → `400 VALIDATION_FAILED`, non-retryable, with the shared library's fixed detail; the parser's own message is logged, never sent.
-  2. An envelope with a `dataschema` carries a schema-registry payload: `data` is a base64 string of an 18-byte Glue header followed by the JSON payload, as Execution Service publishes every event. The service removes the header with `platform-events`' Glue decode codec (no registry call), puts the JSON in `data` and clears `dataschema`, and from then on works on that rewritten envelope, so the SSE frame (§7) always carries a plain JSON `data`. A `data` that is not a base64 string, a frame shorter than the header, a header version other than 3, a compressed frame, or a body after the header that is not JSON → `400 INVALID_PAYLOAD`, non-retryable. An envelope without `dataschema` is used exactly as received.
+  2. An envelope with a `dataschema` carries a schema-registry payload: `data` is a base64 string of an 18-byte Glue header followed by the JSON payload, as Execution Service publishes every event. The service removes the header with `platform-events`' Glue decode codec (no registry call), puts the JSON in `data` and clears `dataschema`, and from then on works on that rewritten envelope, so the SSE frame (§7) always carries a plain JSON `data`. A `data` that is not a base64 string, a frame shorter than the header, a header version other than 3, a compressed frame, or a body after the header that is not JSON → `400 INVALID_PAYLOAD`, non-retryable. An envelope without `dataschema` is used exactly as received, apart from withheld fields (§6).
   3. If the routing file (§6) does not list the pair of `source` and `type` → log, count, `200` — the same forward-compatibility convention every other `/internal/events` handler in this platform uses (`execution_service.md` §6.1: "unknown event types are accepted and ignored with 200"), so an upstream team adding a new event type never breaks delivery here.
   4. Otherwise, check the caller against the section (above) → `403` on a mismatch. An envelope `tenant_id` that is not a lower-case UUID → `400 INVALID_PAYLOAD`, non-retryable: the tenant forms every stream key (§4), and any other value could name a key of another kind. Then read the payload's `recipients` list (§6). A payload that is not a JSON object, a missing or `null` `recipients`, a `recipients` that is not a list, or an entry that is not an object with a `kind` of `user` or `department` and an `id` that is a lower-case UUID → `400 INVALID_PAYLOAD`, non-retryable.
   5. `XADD` the rendered SSE frame (§7) to each named user's stream, to the tenant-wide stream when the section reaches administrators, and to each named department's stream (§4, §6).
@@ -323,6 +325,9 @@ Every routed event is written to up to three tiers of Valkey Stream (§4) — de
 - A `user` entry writes the event to that user's stream in the envelope's tenant (§6.1); a `department` entry to that department's stream (§6.3).
 - The list is required; an empty list names no one. `kind` is `user` or `department`, and `id` is a lower-case UUID, the form of every IAM user and department ID and of the ticket's identity, so it can only name a stream a ticket reads; any other entry refuses the event (§3.2). A repeated entry is written once.
 - A section may instead set `recipient_field`, the payload field holding the one user the event is for (the notification section uses `user_id`); the gateway then reads that field alone, which must be a lower-case UUID, and ignores `recipients`. This is how Notification's `NotificationCreated` and `NotificationRead` reach only the addressed user.
+- A section may list `withheld_fields`, top-level payload fields that are removed before the event is written to any tier, the administrators' included. The `workflow` section withholds `resolved_inputs`, `output_mapping` and `mapped_outputs`: the inputs, output mapping and outputs of an automatic step can hold message bodies, addresses and document references, and Execution's task read shows a step's inputs to administrators only (`execution_service.md` §5). An event that carries none of the listed fields is stored byte for byte as received.
+- The `tender` section withholds `contract_value` and `currency`: an award's value is commercial, and the browser reads it through the Tender Service, which checks who may see it.
+- A section whose `tenant_admins` is true may list `tenant_admins_except_subjects`. An event whose payload `subject_type` is in the list is not written to the administrators' stream (§6.2).
 - The gateway reads no other payload field, so a new event type needs no gateway change beyond its entry in the routing file.
 
 **Routing file.** Routing is data. A YAML file lists, per publishing service, its envelope `source`, the mesh identities (`<namespace>/<service account>`) allowed to post its events (§3.2), whether its events reach the tenant's administrators, and its event types:
@@ -334,6 +339,8 @@ services:
     source: workflow-execution-svc
     callers: [workflow-app/workflow-events-consumer]
     tenant_admins: true
+    tenant_admins_except_subjects: [tender]
+    withheld_fields: [resolved_inputs, output_mapping, mapped_outputs]
     events: [WorkflowTaskCreated, WorkflowTaskReassigned, WorkflowInstancePaused]
   llm:
     source: llm-retrieval-generation
@@ -346,10 +353,16 @@ services:
     tenant_admins: false
     recipient_field: user_id
     events: [NotificationCreated, NotificationRead]
+  tender:
+    source: tender-service
+    callers: [workflow-app/workflow-events-consumer]
+    tenant_admins: false
+    withheld_fields: [contract_value, currency]
+    events: [TenderDocumentIndexed, TenderSectionSubmitted, TenderSubmissionIssued]
 ```
 
 - An event is looked up by the envelope's `source` and `type`; two services may use the same type name. A pair the file does not list is acknowledged and ignored (§3.2).
-- The file is read once at start-up. A file with an unknown key, more than one document, a version other than 1, no services, a service name that is not a lowercase letter followed by lowercase letters, digits and dashes, a service with no source, a `recipient_field` that is not lower-case snake_case, no callers, no `tenant_admins` or no events, a caller that is not `<namespace>/<service account>` or that is listed twice, a source shared by two services, or an event type that is not a letter followed by letters, digits, dots, dashes and underscores, or that is listed twice, fails start-up.
+- The file is read once at start-up. A file with an unknown key, more than one document, a version other than 1, no services, a service name that is not a lowercase letter followed by lowercase letters, digits and dashes, a service with no source, a `recipient_field` that is not lower-case snake_case, a `withheld_fields` entry that is not lower-case snake_case, is listed twice, or is `recipients` or the section's `recipient_field`, a `tenant_admins_except_subjects` entry that is not lower-case snake_case, is listed twice, or stands in a section whose `tenant_admins` is false, no callers, no `tenant_admins` or no events, a caller that is not `<namespace>/<service account>` or that is listed twice, a source shared by two services, or an event type that is not a letter followed by letters, digits, dots, dashes and underscores, or that is listed twice, fails start-up.
 - A change reaches the pods by a rollout, which the chart triggers when the file changes; the service never re-reads the file while running.
 
 ### 6.1 Personal tier
@@ -364,11 +377,15 @@ The Workflow Execution Service names:
 | `WorkflowTaskReassigned` | the new assignee always ("added to your list"); the previous assignee too when there was one ("removed from your list") |
 | Instance-scoped (`WorkflowInstance*`) | the user who started the instance |
 
+For an instance that runs for a Tender (`subject_type` `tender`) Execution names the assignees only: no department on a task-scoped event, and no one on an instance-scoped one.
+
+The Tender Service names users and departments on its 10 relayed events, and users alone on a restricted Tender.
+
 The LLM subsystem names the users the request that started the run named, as Tender sent them; the list is the same on every event of one run.
 
 ### 6.2 Tenant-wide tier
 
-Every routed event of a section whose `tenant_admins` is true is additionally written to `sse:events:broadcast:<tenant_id>` (§4) — one extra `XADD` per ingested envelope, independent of how many recipients it names. The `workflow` section reaches administrators, because they oversee every task. The `llm` section does not: generation progress, `SectionCompleted` above all, would reach every open administrator connection for every user's run, with nothing for an administrator to act on.
+Every routed event of a section whose `tenant_admins` is true is additionally written to `sse:events:broadcast:<tenant_id>` (§4) — one extra `XADD` per ingested envelope, independent of how many recipients it names. The `workflow` section reaches administrators, because they oversee every task, except for a Tender's instances: a Tender can be restricted to named people, administrators included, so `tenant_admins_except_subjects` holds `tender` and these events reach the people assigned to the step. The `tender` section does not reach administrators, for the same reason. The `llm` section does not either: generation progress, `SectionCompleted` above all, would reach every open administrator connection for every user's run, with nothing for an administrator to act on.
 
 **Eligibility.** A `GET /api/v1/stream` connection also live-tails this stream iff the ticket's `tenant_roles` includes `tenant_admin` or `tenant_owner` — the exact role names `execution_service`'s own `isAdmin()`/`requireAdmin()` gate on (`internal/adapter/inbound/http/handler/handler.go:20-24`), not a bare `"admin"` string, since this platform has no platform-level "admin" role at all (`x-tenant-roles` is fully open-ended, syntax-validated only).
 
@@ -388,7 +405,7 @@ A connection eligible for N tiers live-tails all N Valkey Stream keys in one mul
 
 ## 7. Wire Format
 
-The `data:` field of every SSE frame is the domain event's own envelope and payload, verbatim — not a JSON Patch. A real JSON Patch model would require this service to hold a canonical, addressable client-state document to diff against, making it a stateful projection engine — categorically bigger than its actual scope (pure SSE fan-out of domain events already fully described by their own envelope).
+The `data:` field of every SSE frame is the domain event's own envelope and payload without its withheld fields (§6) — not a JSON Patch. A real JSON Patch model would require this service to hold a canonical, addressable client-state document to diff against, making it a stateful projection engine — categorically bigger than its actual scope (pure SSE fan-out of domain events already fully described by their own envelope).
 
 Frame shape:
 
@@ -577,7 +594,7 @@ Series whose labels form a closed set exist at zero from start-up, so rates and 
 | 3 | `GET /api/v1/stream` is carved out of the standard gateway JWT-validation chain by this service's own route policy; this service validates the ticket itself | The carve-out lives with the service that implements the replacement authentication, as every Workflow service owns its own route policy (§10.3). No `Authorization` header will ever reach this route — the same class of exception `/internal/events` routes already establish, for a different reason (browser-unauthenticatable vs. machine-to-machine). |
 | 4 | Ticket-store lookups fail closed (`503`) on Valkey unavailability | Auth-critical, unlike the fail-open compiled-plan-cache precedent elsewhere in this platform. |
 | 5 | Fan-out routing key is `(tenant_id, user_id)`, one per `user` entry of the payload's `recipients` list (§6) | No lookup is needed: the publisher already knows who an event concerns. |
-| 6 | `data:` is the domain event's own envelope+payload verbatim | A real JSON Patch model needs a canonical-state-diffing engine this component explicitly isn't; the frontend's existing reducer pattern already handles self-describing facts. |
+| 6 | `data:` is the domain event's own envelope and payload, without its withheld fields (§6) | A real JSON Patch model needs a canonical-state-diffing engine this component explicitly isn't; the frontend's existing reducer pattern already handles self-describing facts. |
 | 7 | Backfill store is one Valkey Stream per target (personal, tenant-wide, or per-department), each `MINID`-trimmed to ~10 minutes, read via plain `XREAD`/`XRANGE` for both live-tail and reconnect | Reuses already-adopted infra; unifies live delivery and backfill in one mechanism; removes any need for sticky/consistent-hash connection routing. |
 | 8 | Beyond the 10-minute window: emit `event: resync-required`, client performs one REST re-fetch then resumes SSE | Grounds the platform's original vague "falls back to REST polling" language into a concrete, bounded mechanism. |
 | 9 | No dedup table anywhere in this service, including for the `/internal/events` ingestion path (Decision 1) | Duplicate SSE delivery is harmless under an idempotent client-side reducer; a `processed_event`-style table would add a Postgres dependency and weight inconsistent with this component's deliberately thin scope (§9.2). |
@@ -593,6 +610,8 @@ Series whose labels form a closed set exist at zero from start-up, so rates and 
 | 19 | Routing is a file keyed by publishing service, then event type, and the SSE `event:` name is `<service>.<type>` | Services beyond Workflow publish to the gateway, some with event types not yet defined; a file makes each one a configuration change, keying by service lets two services use the same type name, and the prefixed name keeps them apart in the browser. The file is read at start-up and changed by rollout rather than reloaded, so every replica routes the same way and a bad file never replaces a working one. |
 | 20 | Every publisher names its readers in one `recipients` list of `{kind, id}`, and each service section says whether its events reach the tenant's administrators | The publisher knows who an event concerns, so the gateway reads one structure and maps no payload fields per event; one event can name several users and several departments; the LLM subsystem had already designed this shape with Tender. Administrators follow every workflow task, but a feed of every user's generation progress gives them nothing to act on, so the switch is per service. |
 | 21 | Each routing-file section names the callers allowed to post its events, checked against the mesh identity the sidecar sets | The mesh policy admits callers per route, not per event, and the route serves every publisher; without the binding, one service's consumer could post another service's events, for any tenant, including events that reach every administrator. The sidecar replaces any client-sent identity header, and the gateway reads only the element it appended. |
+| 22 | Payload fields a browser must not receive are listed per service in the routing file and removed for every tier | The dashboard shares one event with the services that need the fields, so the publisher cannot leave them out. The gateway keeps no per-role copy of an event: one stored form serves every reader, and an administrator reads a step's inputs from Execution's task read. |
+| 23 | A section may keep the events of named subject types from the tenant's administrators | A Tender can be restricted to named people. The publisher knows what its event is about and the section knows who oversees it, so one payload field decides and no second section or event type is needed |
 
 ---
 
@@ -605,7 +624,7 @@ Series whose labels form a closed set exist at zero from start-up, so rates and 
   - The `wf-workflow-dash-q` SNS subscription's filter policy on the `EventType` message attribute, scoped to exactly the 16 types of §3.1 (§3.2).
   - The real ingress idle-timeout, against which this document's 15-second heartbeat is provisional (§7, §11, §12).
   - Replica count and the HPA metric — this service scales on open-connection count, not request QPS (§10.2). The service's own drain on shutdown is designed in §10.2.
-- **Tender onboarding** (§1, §6) — joins as a section of the routing file once its event types and envelope `source` are defined, with `recipients` on every event meant for a browser; no code change. The event consumer needs a queue and topology routes before its events reach this service.
+- **Resolved 2026-12-17 — Tender onboarding** (§1, §6): the `tender` section routes the Tender Service's ten browser events (rev 1.26).
 - **LLM Ingestion events** (§1, §6) — whether Ingestion publishes events for a browser, under which `source`, and with `recipients`, is for the LLM subsystem to state.
 - **The LLM subsystem consumer's namespace** (§3.2) — the platform team sets it; the authorization policy and the NetworkPolicy carry a placeholder until then, and its calls are refused meanwhile.
 - **Broadcast connection-count impact is unmeasured** — a `tenant_admin` connection now live-tails N+1 (or more) Valkey Streams per open SSE connection instead of 1; the existing `sse:conncount` cap (§9.3, still counted per-connection, not per-stream-read) and the `XREAD` fan-in cost at scale haven't been load-tested against this.

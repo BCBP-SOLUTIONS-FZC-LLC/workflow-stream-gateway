@@ -8,19 +8,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-12-16
+
+A MINOR release under `0.x` that carries a **breaking** change to the error body of every HTTP route: every error is the platform's shared RFC 9457 problem. It also admits the LLM subsystem's consumer and carries Notification events to the browser. Read the **Migration** bullets before deploying; the service is not yet deployed to a live environment. LLD revision 1.26.
+
 ### Added
 
 - `INTERNAL_CALLER_ROLES` (default `iam-system,llm-system`, set in the chart's `env`): the roles the internal events route admits in `x-tenant-roles`, separated by commas. An empty list or a blank entry fails startup. The role is no longer a constant in the code.
 - **Notification events reach the browser** (Notification hand-off C-WF-2). A routing section for `notification-svc` carries `NotificationCreated` and `NotificationRead` as `notification.NotificationCreated` and `notification.NotificationRead`. A section may name a `recipient_field`, the payload field holding the one user the event is for (`user_id` here), where the other sections read the `recipients` list. Notification events never reach tenant administrators.
+- **The Tender Service's events reach the browser** (LLD rev 1.26). A routing section for `tender-service` carries ten events, for example `tender.TenderSectionSubmitted`, to the users and departments they name. They never reach tenant administrators, and `contract_value` and `currency` are removed.
+
+### Security
+
+- **A Tender's workflow events no longer reach tenant administrators** (LLD rev 1.26). A Tender can be restricted to named people. A routing section may now list `tenant_admins_except_subjects`, and the shipped file and the chart list `tender` for the workflow section. A deployment with its own routing file must add the line. The Execution Service sends `subject_type` from its LLD rev 1.190.
+- **Automatic steps' inputs and outputs no longer reach the browser** (LLD rev 1.25). Every reader of a workflow event received the `resolved_inputs` and `output_mapping` of `WorkflowTaskCreated`, and would have received the new `mapped_outputs` of `WorkflowTaskCompleted`. A routing section may now list `withheld_fields`, payload fields removed before the event is stored for any reader, administrators included. The shipped file and the chart withhold these three. A deployment with its own routing file adds the setting itself.
 
 ### Changed
 
+- **Go 1.27.5** builds and tests the gateway, with golangci-lint v2.16.0 and govulncheck v1.11.0.
+- **CI runs OWASP Dependency-Check on `go.mod`** (`validate-dependencies.yml`), as the platform libraries do. A finding of CVSS 7 or above fails the pull request, `main` and the release. A suppression lives only in `config/dependency-check-suppressions.xml`, one CVE at a time, with its reason, owner and an expiry of 16 March 2027. It needs the organization secret `NVD_API_KEY`; a pull request without access to it is skipped with a notice.
+- **A pull request shows only the required checks and the dependency scan.** The jobs, their names and their order are those of the IAM services' pipelines: Trivy and the smoke test run after the tests and the image build. The CHANGELOG check is a step of the quality job, the architecture lint a step of the test job, and the separate `CI gate` and `CHANGELOG updated` checks are gone. A draft or a pull request labelled `skip-ci` still skips the jobs; one that changes only documentation now runs them.
 - The LLM subsystem's consumer is admitted: its role `llm-system` was refused with `401`. Any role outside the list is still refused with `401`.
 - The LLM subsystem's consumer runs in the namespace `llm-rag`: the `llm` routing section, the network policy and the authorization policy name `llm-rag/llm-retrieval-generation` (the service account is unchanged). The old namespace was refused with `403` by the routing binding.
-
-## [0.2.0] — 2026-12-02
-
-A MINOR release under `0.x` that carries a **breaking** change to the error body of every HTTP route: every error is the platform's shared RFC 9457 problem. Read the **Migration** bullets before deploying; the service is not yet deployed to a live environment. LLD revision 1.22.
 
 ### Changed (**breaking**: every HTTP error is the shared RFC 9457 problem)
 
@@ -43,10 +52,14 @@ A MINOR release under `0.x` that carries a **breaking** change to the error body
 - **Migration (callers).** The event consumer classifies forwards by status only, so its retries and dead-lettering are unchanged; its copy of this OpenAPI is refreshed in its own release. A client branches on `errorCode`, never on `detail`, and quotes `X-Request-ID` and `traceId` when reporting a failure. `make contract-breaking` reports the removal of `code` and the format change of `type`: both are intended.
 - **Specs and tests.** The OpenAPI carries `platform-gincommon`'s `ProblemDetails` and `ValidationError` schemas verbatim, every error response references them and names its codes, and each route declares the `500` the library can write. Tests fail when either schema drifts from the library or an error response uses another body. Error codes and titles are constants in one file. The handler, router, middleware, integration and Hurl tests assert the new format.
 
+### Security
+
+- `golang.org/x/net` v0.63.0 → v0.64.0 for CVE-2026-97044 and CVE-2026-97047, and Go 1.26.11 → 1.27.5, which carries the fixes for GO-2026-7037, GO-2026-7039, GO-2026-7049, GO-2026-7051 and GO-2026-7052 in the standard library.
+
 ### Changed (platform libraries)
 
-- **`platform-gincommon` v1.6.0 → v2.8.0.** A new major version: the module path is `github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2`. The registry adds `platform_unclassified_errors_total`, now in `docs/observability/metric-registry.md`. OpenTelemetry moves to 1.47.0 (GO-2026-6974, GO-2026-6975).
-- **`platform-events` v2.2.1 → v2.4.0**, additive.
+- **`platform-gincommon` v1.6.0 → v2.10.2.** A new major version: the module path is `github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2`. The registry adds `platform_unclassified_errors_total`, now in `docs/observability/metric-registry.md`. OpenTelemetry moves to 1.47.0 (GO-2026-6974, GO-2026-6975).
+- **`platform-events` v2.2.1 → v2.5.0**, additive.
 - **Dependencies refreshed (`go get -u ./...`):** go-redis 9.24.1, gRPC 1.85.0, testcontainers-go 0.45.0 and the indirect modules to their latest.
 
 ### Changed (checks, local stack and CI layout)
