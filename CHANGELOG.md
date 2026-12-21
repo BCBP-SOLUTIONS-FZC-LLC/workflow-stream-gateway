@@ -8,6 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 
 ## [Unreleased]
 
+### Changed
+
+- **`platform-gincommon/v2` v2.10.2 → v2.12.0.** The registry adds entries for the browser SDK and approves the encryption library's three metrics; no metric of this service changes. `docs/observability/metric-registry.md` names the new registry version.
+
 ## [0.2.0] — 2026-12-16
 
 A MINOR release under `0.x` that carries a **breaking** change to the error body of every HTTP route: every error is the platform's shared RFC 9457 problem. It also admits the LLM subsystem's consumer and carries Notification events to the browser. Read the **Migration** bullets before deploying; the service is not yet deployed to a live environment. LLD revision 1.26.
