@@ -10,6 +10,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 
 ### Changed
 
+- **`platform-gincommon/v2` v2.12.0 → v2.13.0 and `platform-events/v2` v2.5.0 → v2.7.0.** An ingest envelope missing `id`, `type`, `source` or `time` is still `400 VALIDATION_FAILED` with the same detail and now names the field in `validationErrors`, never a value. The problem member `instance` is the escaped path as received, so an encoded slash is no longer shown as `/`, and the library's 5xx problem log adds the error types. `make metrics-lint` checks that the chart's rules render with `metricslint refs -require-rules`, and a test holds that start-up refuses no metric registration. `docs/observability/metric-registry.md` names the new registry version.
 - **`platform-gincommon/v2` v2.10.2 → v2.12.0.** The registry adds entries for the browser SDK and approves the encryption library's three metrics; no metric of this service changes. `docs/observability/metric-registry.md` names the new registry version.
 
 ## [0.2.0] — 2026-12-16

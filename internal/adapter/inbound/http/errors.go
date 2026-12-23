@@ -1,10 +1,12 @@
 package http
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-events/v2/pkg/events"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/problem"
 )
@@ -21,6 +23,14 @@ func abortWithProblem(c *gin.Context, err *problem.Error) {
 
 func abortWithBindingError(c *gin.Context, err error) {
 	gincommon.AbortWithProblem(c, gincommon.BindingError(err))
+}
+
+func abortWithEnvelopeError(c *gin.Context, err error) {
+	refusal := gincommon.BindingError(err)
+	if missing, ok := errors.AsType[*events.EnvelopeFieldError](err); ok {
+		refusal = refusal.WithFields(problem.FieldError{Field: missing.Field, Message: "is required"})
+	}
+	abortWithProblem(c, refusal)
 }
 
 func abortRouteNotFound(c *gin.Context) {

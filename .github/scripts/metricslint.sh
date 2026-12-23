@@ -53,12 +53,9 @@ mkdir "$work/rendered"
 "${HELM:-helm}" template x deploy/helm --set env.VALKEY_ADDR=valkey:6379 \
   --set-string secretValues.VALKEY_PASSWORD=placeholder --set prometheusRule.enabled=true \
   -s templates/prometheusrule.yaml | awk 'f{sub(/^  /,""); print} /^spec:/{f=1}' >"$work/rendered/prometheusrule.yml"
-grep -q 'expr:' "$work/rendered/prometheusrule.yml" || {
-  echo "::error::the chart's PrometheusRule rendered no rules for metricslint refs"
-  exit 1
-}
 
-"$work/metricslint" refs -deny-deprecated deploy docs "$work/rendered"
+"$work/metricslint" refs -deny-deprecated deploy docs
+"$work/metricslint" refs -deny-deprecated -require-rules "$work/rendered"
 echo "metricslint refs passed."
 
 gincommon_dir=$(GOFLAGS=-mod=mod go list -m -f '{{.Dir}}' github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2)
