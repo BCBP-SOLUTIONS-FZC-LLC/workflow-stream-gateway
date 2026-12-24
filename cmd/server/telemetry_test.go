@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,15 +22,27 @@ import (
 
 var ruleMetricPattern = regexp.MustCompile(`workflow_stream_gateway_[a-z_]+`)
 
+type warningRecorder struct {
+	observability.Logger
+	warnings []string
+}
+
+func (r *warningRecorder) Warn(msg string, fields map[string]interface{}) {
+	r.warnings = append(r.warnings, fmt.Sprintf("%s %v", msg, fields["metric"]))
+	r.Logger.Warn(msg, fields)
+}
+
 func TestStandard_LibrariesShareRegistryCollectors(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "none")
-	log, err := logger.NewLogger("test")
+	base, err := logger.NewLogger("test")
 	require.NoError(t, err)
+	log := &warningRecorder{Logger: base}
 
 	ginCfg := observability.GinConfig(observability.ServiceName, "test", "test", log)
 	shutdown, err := observability.InitTelemetry(ginCfg, log)
 	require.NoError(t, err)
 	t.Cleanup(shutdown)
+	assert.Empty(t, log.warnings, "start-up must have no refused metric registration")
 
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()

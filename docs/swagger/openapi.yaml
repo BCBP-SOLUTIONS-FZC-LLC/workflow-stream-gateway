@@ -449,7 +449,8 @@ paths:
           description: >
             Non-retryable. `VALIDATION_FAILED`: a body that cannot be read or bound as an
             envelope (not JSON, not an object, or missing id/type/source/time), with the
-            library's fixed detail and never the parser's text. `INVALID_PAYLOAD`: a
+            library's fixed detail and never the parser's text; a missing field is named in
+            `validationErrors`. `INVALID_PAYLOAD`: a
             `tenant_id` that is not a lower-case UUID, a payload that is not a JSON
             object, a missing or null `recipients`, a `recipients` that is not a list, an
             entry that is not {kind: user or department, id: a lower-case UUID}, or a

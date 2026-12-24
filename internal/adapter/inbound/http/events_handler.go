@@ -43,7 +43,7 @@ func (h *EventsHandler) Ingest(c *gin.Context) {
 	envelope, err := events.ParseEnvelope[json.RawMessage](body)
 	if err != nil {
 		recordEventIngest(unknownEventType, "bad_payload")
-		abortWithBindingError(c, err)
+		abortWithEnvelopeError(c, err)
 		return
 	}
 

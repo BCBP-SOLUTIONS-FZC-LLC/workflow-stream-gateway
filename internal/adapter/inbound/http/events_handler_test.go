@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/problem"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/adapter/outbound/routingfile"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/workflow-stream-gateway/internal/domain"
@@ -159,6 +162,48 @@ func TestEventsHandler_Ingest_MissingRequiredFieldReturns400(t *testing.T) {
 	rec := postEvent(r, body)
 
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestEventsHandler_Ingest_ARefusedEnvelopeNamesTheMissingFieldAndNeverAValue(t *testing.T) {
+	const (
+		id     = `"id":"secret-id-value"`
+		typ    = `"type":"secret-type-value"`
+		source = `"source":"secret-source-value"`
+		at     = `"time":"2026-08-21T10:00:00Z"`
+	)
+	for field, members := range map[string][]string{
+		"id":     {typ, source, at},
+		"type":   {id, source, at},
+		"source": {id, typ, at},
+		"time":   {id, typ, source},
+	} {
+		t.Run(field, func(t *testing.T) {
+			r, _ := newEventsTestRouter(t, &fakeEventStore{})
+
+			rec := postEvent(r, "{"+strings.Join(members, ",")+`,"data":{"recipients":"secret-data-value"}}`)
+
+			require.Equal(t, http.StatusBadRequest, rec.Code)
+			var p struct {
+				Detail           string               `json:"detail"`
+				ErrorCode        string               `json:"errorCode"`
+				ValidationErrors []problem.FieldError `json:"validationErrors"`
+			}
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &p))
+			assert.Equal(t, "VALIDATION_FAILED", p.ErrorCode)
+			assert.Equal(t, "The request could not be bound.", p.Detail)
+			assert.Equal(t, []problem.FieldError{{Field: field, Message: "is required"}}, p.ValidationErrors)
+			assert.NotContains(t, rec.Body.String(), "secret-")
+		})
+	}
+}
+
+func TestEventsHandler_Ingest_AnUnparseableBodyNamesNoField(t *testing.T) {
+	r, _ := newEventsTestRouter(t, &fakeEventStore{})
+
+	rec := postEvent(r, `not json`)
+
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.NotContains(t, rec.Body.String(), "validationErrors")
 }
 
 func TestEventsHandler_Ingest_KnownTypeInvalidPayloadReturns400(t *testing.T) {

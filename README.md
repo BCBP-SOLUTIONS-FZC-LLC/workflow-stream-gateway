@@ -144,7 +144,7 @@ Every error is `platform-gincommon`'s shared RFC 9457 problem, `application/prob
 | `ROUTE_NOT_FOUND` | 404 | No route serves the path, or the path contains an encoded slash |
 | `METHOD_NOT_ALLOWED` | 405 | The path does not serve the method (`Allow` names the one it does) |
 | `PAYLOAD_TOO_LARGE` | 413 | A body over 10 MiB |
-| `VALIDATION_FAILED` | 400 | An ingest body that is not a readable envelope |
+| `VALIDATION_FAILED` | 400 | An ingest body that is not a readable envelope; a missing `id`, `type`, `source` or `time` is named in `validationErrors` |
 | `INVALID_PAYLOAD` | 400 | A non-canonical `tenant_id`, a broken `recipients` list, or schema-registry `data` that cannot be decoded |
 | `RATE_LIMIT_EXCEEDED` | 429 | More than 10 ticket mints a minute |
 | `CONNECTION_CAP_EXCEEDED` | 429 | More than 5 open streams for the user |
