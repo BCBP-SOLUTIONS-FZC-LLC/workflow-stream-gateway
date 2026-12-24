@@ -10,8 +10,8 @@
 | Service | Workflow Stream Gateway (`workflow-stream-gateway`) |
 | Supersedes | `dashboard_stream_gateway.md` (proposal, rev 1.2) — see that document's own superseded banner |
 | Subsystem | Workflow Engine — real-time dashboard push |
-| Version | 1.27 |
-| Date | 2026-12-23 |
+| Version | 1.28 |
+| Date | 2026-12-24 |
 | Status | Approved |
 | Audience | Workflow Engine team, platform/infra |
 | Owner database | None — Valkey only (stateless service) |
@@ -48,6 +48,7 @@
 | 1.25 | 2026-12-16 | **Automatic steps' inputs and outputs do not reach the browser** (§1, §3.2, §6, §7, Appendix A decisions 6 and 22). A routing section may list `withheld_fields`, payload fields removed before the event is written to any tier. The `workflow` section withholds `resolved_inputs`, `output_mapping` and `mapped_outputs`, which the event bus carries for the connector worker and the Tender Service. |
 | 1.26 | 2026-12-17 | **The Tender Service's events reach the browser, and a Tender's workflow events reach the step's holders only** (§1, §6, §6.1, §6.2, Appendix A decision 23, Appendix B). The `tender` section (source `tender-service`, fed by the Workflow-Events Consumer's `tender-gateway-q`) carries ten events to the readers they name, never to tenant administrators, and withholds `contract_value` and `currency`. A section may list `tenant_admins_except_subjects`; the `workflow` section lists `tender`. |
 | 1.27 | 2026-12-23 | **A refused envelope names the missing field** (§5). The service runs `platform-gincommon` v2.13.0 and `platform-events` v2.7.0. An ingest body without `id`, `type`, `source` or `time` stays `400 VALIDATION_FAILED` with the same detail, and `validationErrors` names the field. `instance` is the escaped request path. The log entry of a `5xx` with a cause carries the types of the cause. No route, status, code or event changes. |
+| 1.28 | 2026-12-24 | **The current platform library.** The service runs `platform-gincommon` v2.13.1. The release changes only the strict reading of request bodies, which this service does not use. No route, status, code, event, metric or configuration changes. |
 
 ---
 
